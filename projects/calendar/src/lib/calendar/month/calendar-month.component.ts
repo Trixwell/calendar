@@ -88,6 +88,7 @@ export class CalendarMonthComponent {
     eventOpen = output<{ task: MasterTask; date: Date; anchor: HTMLElement }>();
     moreOpen = output<{ task: MasterTask; date: Date; anchor: HTMLElement }>();
     monthShift = output<number>();
+    daySelectionRequested = output<Date>();
     isMobile;
     maxVisible;
 

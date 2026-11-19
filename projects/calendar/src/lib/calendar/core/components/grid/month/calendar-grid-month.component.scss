@@ -130,6 +130,11 @@
                     border-top-right-radius: tokens.$radius-16;
                 }
 
+                &.pressing{
+                    transform: scale(0.96);
+                    background: tokens.$violet-50;
+                }
+
                 &.selected{
                     background: tokens.$violet-700;
                     border-color: tokens.$default-100;

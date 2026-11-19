@@ -1,4 +1,4 @@
-import {ChangeDetectionStrategy, Component, computed, ContentChild, inject, input, model, TemplateRef} from '@angular/core';
+import {ChangeDetectionStrategy, Component, computed, ContentChild, inject, input, model, output, signal, TemplateRef} from '@angular/core';
 import {
     addDays,
     eachDayOfInterval,
@@ -44,6 +44,8 @@ export class CalendarGridMonthComponent {
     onMoreClick = input<(date: Date) => void>(() => {});
     onEventDrop = input<(p: { event: CalendarEvent; from: Date; to: Date }) => void>(() => {});
 
+    daySelectionRequested = output<Date>();
+
     @ContentChild('monthCell', {read: TemplateRef}) monthCellTpl?: TemplateRef<any>;
     @ContentChild('monthEvent', {read: TemplateRef}) monthEventTpl?: TemplateRef<any>;
 
@@ -59,6 +61,13 @@ export class CalendarGridMonthComponent {
 
     private readonly TAP_MOVE_THRESHOLD = 6;
     private readonly DOUBLE_TAP_MS = 300;
+    private readonly LONG_PRESS_MS = 450;
+    private readonly LONG_PRESS_CLICK_GUARD_MS = 500;
+
+    private longPressTimer: ReturnType<typeof setTimeout> | null = null;
+    private longPressFired = false;
+    private lastLongPressAt = 0;
+    protected readonly pressingDay = signal<Date | null>(null);
 
     private readonly viewport = inject(CALENDAR_VIEWPORT);
     protected readonly locale = inject(CalendarLocale);
@@ -148,8 +157,16 @@ export class CalendarGridMonthComponent {
         return this.hasDate(this.selectedKeys(), d);
     }
 
+    isPressing(d: Date) {
+        const pressing = this.pressingDay();
+        return !!pressing && isSameDay(pressing, d);
+    }
+
     toggleSelect(d: Date, event?: MouseEvent) {
         if (isPastDate(d)) return this;
+        // a long-press that just entered selection mode is followed by the browser's synthetic
+        // click on touch release — ignore it so it doesn't immediately undo the seeded selection
+        if (performance.now() - this.lastLongPressAt < this.LONG_PRESS_CLICK_GUARD_MS) return this;
         if (this.isMobile() && !this.selectionMode()) return this;
 
         const list = [...this.selectedKeys()];
@@ -171,7 +188,7 @@ export class CalendarGridMonthComponent {
         return this;
     }
 
-    onCellTouchStart(e: TouchEvent): void {
+    onCellTouchStart(date: Date, e: TouchEvent): void {
         const target = e.target as HTMLElement;
         this.touchIgnoreCell = this.isMobile()
             ? !!target.closest('a, button')
@@ -181,8 +198,19 @@ export class CalendarGridMonthComponent {
         this.touchStartX = touch.clientX;
         this.touchStartY = touch.clientY;
         this.touchMoved = false;
+        this.longPressFired = false;
 
         if (this.selectionMode() || this.touchIgnoreCell) return;
+
+        if (!isPastDate(date)) {
+            this.pressingDay.set(date);
+            this.longPressTimer = setTimeout(() => {
+                this.longPressFired = true;
+                this.lastLongPressAt = performance.now();
+                this.pressingDay.set(null);
+                this.daySelectionRequested.emit(date);
+            }, this.LONG_PRESS_MS);
+        }
     }
 
     onCellTouchMove(e: TouchEvent): void {
@@ -194,10 +222,19 @@ export class CalendarGridMonthComponent {
 
         if (dx > this.TAP_MOVE_THRESHOLD || dy > this.TAP_MOVE_THRESHOLD) {
             this.touchMoved = true;
+            this.cancelLongPress();
         }
     }
 
     onCellTouchEnd(date: Date, e: TouchEvent): void {
+        this.cancelLongPress();
+
+        if (this.longPressFired) {
+            this.longPressFired = false;
+            this.lastTapKey = null;
+            return;
+        }
+
         if (this.selectionMode() || this.touchIgnoreCell) {
             this.lastTapKey = null;
             this.lastTapTime = 0;
@@ -222,6 +259,14 @@ export class CalendarGridMonthComponent {
 
         this.lastTapKey = key;
         this.lastTapTime = now;
+    }
+
+    private cancelLongPress(): void {
+        if (this.longPressTimer !== null) {
+            clearTimeout(this.longPressTimer);
+            this.longPressTimer = null;
+        }
+        this.pressingDay.set(null);
     }
 
     onDayDoubleClick(d: Date): void {

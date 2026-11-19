@@ -10,7 +10,8 @@
         [maxVisiblePerDay]="maxVisible()"
         [(selectedKeys)]="selectedDays"
         [selectionMode]="selectionMode()"
-        [onDayDblClick]="onDayDbl">
+        [onDayDblClick]="onDayDbl"
+        (daySelectionRequested)="daySelectionRequested.emit($event)">
         <ng-template #monthCell let-date="date" let-visible="visible" let-more="more" let-inMonth="inMonth" let-events="events">
             <ng-container>
                 <div class="cell" [class.outside]="!inMonth">

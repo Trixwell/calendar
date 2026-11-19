@@ -59,6 +59,8 @@ export class CalendarComponent implements OnInit{
     @Input() start_date: Date = new Date(new Date().getFullYear(), 0, 1);
     @Input() end_date: Date = new Date(new Date().getFullYear(), 11, 31, 23, 59, 59, 999);
     showYearView = input<boolean>(true);
+    /** lets a host that can't rely on in-flow/sticky positioning (e.g. nested in an Ionic ion-content) render its own pinned confirm bar instead */
+    hideSelectionFooter = input<boolean>(false);
     day:        WritableSignal<Date> = signal<Date>(new Date());
 
     task_list: WritableSignal<MasterTask[]> = signal<MasterTask[]>([]);
@@ -176,6 +178,11 @@ export class CalendarComponent implements OnInit{
 
     enterDaySelectionMode(): void {
         this.selectedDays.set([]);
+        this.daySelectionMode.set(true);
+    }
+
+    onDaySelectionRequested(date: Date): void {
+        this.selectedDays.set([date]);
         this.daySelectionMode.set(true);
     }
 

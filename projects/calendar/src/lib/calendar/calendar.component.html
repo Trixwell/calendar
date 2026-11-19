@@ -130,7 +130,8 @@
                                 [(selectedDays)]="selectedDays"
                                 (eventOpen)="onEventOpen($event)"
                                 (moreOpen)="onMoreOpen($event)"
-                                (monthShift)="shiftMonth($event)">
+                                (monthShift)="shiftMonth($event)"
+                                (daySelectionRequested)="onDaySelectionRequested($event)">
                             </app-calendar-month>
                         }
                     </div>
@@ -161,7 +162,7 @@
             }
         </div>
 
-        @if (isMobile() && daySelectionMode()) {
+        @if (isMobile() && daySelectionMode() && !hideSelectionFooter()) {
             <div class="day-selection-footer">
                 <span class="title">{{ labels.selectedDays(selectedDays().length) }}</span>
                 <button mat-flat-button color="primary"

@@ -20,11 +20,13 @@
                          [class.working-day]="inMonth(d) && isWorkingDay(d)"
                          [class.day-off]="inMonth(d) && !isWorkingDay(d) && !isTimeOff(d)"
                          [class.selected]="isSelected(d)"
+                         [class.pressing]="isPressing(d)"
                          (click)="toggleSelect(d, $event)"
                          (dblclick)="onDayDoubleClick(d)"
-                         (touchstart)="onCellTouchStart($event)"
+                         (touchstart)="onCellTouchStart(d, $event)"
                          (touchmove)="onCellTouchMove($event)"
-                         (touchend)="onCellTouchEnd(d, $event)">
+                         (touchend)="onCellTouchEnd(d, $event)"
+                         (touchcancel)="onCellTouchEnd(d, $event)">
                         @if (monthCellTpl) {
                             <ng-container
                                 [ngTemplateOutlet]="monthCellTpl"
