@@ -25,6 +25,9 @@
              [class.time-off]="isTimeOff()"
              [style.top.px]="top()"
              [style.height.px]="height()"
+             [style.left]="laneStyle()?.left"
+             [style.width]="laneStyle()?.width"
+             [style.right]="laneStyle()?.right"
              [style.background-color]="isTimeOff() ? null : lightColor()"
              [style.border-left-color]="isTimeOff() ? null : color()">
             <div class="event-block-attributes">

@@ -72,6 +72,8 @@
                                     (cdkDragEnded)="calendarGrid.onEventDragEnded($event)"
                                     [style.top.px]="item.top"
                                     [style.height.px]="item.height"
+                                    [style.left.%]="item.lane * 100 / item.lanes"
+                                    [style.width.%]="100 / item.lanes"
                                     (click)="onEventClick(item.event, day, $event)">
                                     <app-calendar-event
                                         [event]="item.event"
@@ -87,6 +89,8 @@
                                     class="event-wrapper"
                                     [style.top.px]="item.top"
                                     [style.height.px]="item.height"
+                                    [style.left.%]="item.lane * 100 / item.lanes"
+                                    [style.width.%]="100 / item.lanes"
                                     (click)="onEventClick(item.event, day, $event)">
                                     <app-calendar-event
                                         [event]="item.event"

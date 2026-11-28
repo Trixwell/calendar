@@ -69,6 +69,8 @@
                                 [draggable]="!isMobile()"
                                 [top]="item.top"
                                 [height]="item.height"
+                                [lane]="item.lane"
+                                [lanes]="item.lanes"
                                 [color]="resolveColor(item.event)"
                                 [event]="item.event"
                                 (click)="onEventClick(item.event, day, $event)">

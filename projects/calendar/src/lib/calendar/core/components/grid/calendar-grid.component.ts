@@ -12,6 +12,20 @@ import {
 } from '@angular/core';
 import {DatePipe, NgClass, NgTemplateOutlet} from "@angular/common";
 import {CalendarEvent} from "../../../../contracts/calendar-event";
+import {isTimeOffBlock} from "../../../../util/util";
+
+/** Smallest footprint an event gets when packing lanes, so zero-length bookings still collide. */
+const MIN_LAYOUT_MINUTES = 15;
+
+export interface PositionedEvent {
+    event: CalendarEvent;
+    top: number;
+    height: number;
+    /** 0-based column within a cluster of overlapping bookings. */
+    lane: number;
+    /** How many columns that cluster needs. */
+    lanes: number;
+}
 import {LoadIndicatorComponent} from "../load-indicator/load-indicator.component";
 import {LoadPercentComponent} from "../calendar-day-slider/load-percent/load-percent.component";
 import {CALENDAR_VIEWPORT} from "../../../../providers/calendar-viewport.provider";
@@ -206,7 +220,7 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
     }
 
     private positionedEventsByDay = computed(() => {
-        const map = new Map<string, { event: CalendarEvent; top: number; height: number }[]>();
+        const map = new Map<string, PositionedEvent[]>();
         for (const e of this.events()) {
             const s = e.getStart();
             const key = s.toDateString();
@@ -214,10 +228,62 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
             const top = ((s.getHours() * 60 + s.getMinutes()) / 60 - this.startHour()) * this.hourHeight();
             const height = ((eDate.getTime() - s.getTime()) / (1000 * 60 * 60)) * this.hourHeight();
             if (!map.has(key)) map.set(key, []);
-            map.get(key)!.push({ event: e, top, height });
+            map.get(key)!.push({ event: e, top, height, lane: 0, lanes: 1 });
+        }
+        for (const items of map.values()) {
+            this.assignLanes(items);
         }
         return map;
     });
+
+    /**
+     * Packs simultaneous bookings into side-by-side lanes. Without this they share one `top` at
+     * full width and the later one is drawn straight over the earlier, so a double booking looks
+     * like a single appointment. Time-off blocks stay full width and take no lane.
+     */
+    private assignLanes(items: PositionedEvent[]): void {
+        const bookings = items.filter(i => !isTimeOffBlock(i.event));
+        // A zero-length booking (end === start) would never "overlap" anything, so give every
+        // event a minimum footprint for layout purposes only.
+        const span = (i: PositionedEvent): [number, number] => {
+            const start = i.event.getStart().getTime();
+            const end = Math.max(i.event.getEnd().getTime(), start + MIN_LAYOUT_MINUTES * 60_000);
+            return [start, end];
+        };
+
+        bookings.sort((a, b) => span(a)[0] - span(b)[0] || span(a)[1] - span(b)[1]);
+
+        let cluster: PositionedEvent[] = [];
+        let laneEnds: number[] = [];
+        const closeCluster = () => {
+            const lanes = laneEnds.length || 1;
+            for (const item of cluster) {
+                item.lanes = lanes;
+            }
+            cluster = [];
+            laneEnds = [];
+        };
+
+        for (const item of bookings) {
+            const [start, end] = span(item);
+            if (laneEnds.length > 0 && laneEnds.every(laneEnd => laneEnd <= start)) {
+                closeCluster();
+            }
+
+            let lane = laneEnds.findIndex(laneEnd => laneEnd <= start);
+            if (lane === -1) {
+                lane = laneEnds.length;
+                laneEnds.push(end);
+            } else {
+                laneEnds[lane] = end;
+            }
+
+            item.lane = lane;
+            cluster.push(item);
+        }
+
+        closeCluster();
+    }
 
     generatePositionEvents(day: Date) {
         return this.positionedEventsByDay().get(day.toDateString()) ?? [];

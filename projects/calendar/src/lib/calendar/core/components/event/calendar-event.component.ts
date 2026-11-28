@@ -20,6 +20,23 @@ export class CalendarEventComponent {
     view = input<CalendarView>(CalendarView.DAY);
     color = input<string>('\'#5444dc\'');
     showDetailsModal = input<boolean>(true);
+    /** Column within a cluster of overlapping bookings, so simultaneous visits sit side by side. */
+    lane = input<number>(0);
+    lanes = input<number>(1);
+
+    /** Null when there is nothing to share the column with, leaving the stylesheet's left/right. */
+    protected readonly laneStyle = computed(() => {
+        const lanes = this.lanes();
+        if (lanes <= 1) {
+            return null;
+        }
+
+        return {
+            left: `calc(9px + (100% - 13px) * ${this.lane()} / ${lanes})`,
+            width: `calc((100% - 13px) / ${lanes})`,
+            right: 'auto',
+        };
+    });
 
     protected readonly locale = inject(CalendarLocale);
     private readonly labels = this.locale.labels;
