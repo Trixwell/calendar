@@ -155,6 +155,38 @@ export function gridHoursFor(hours: CalendarDayHours | null, fallbackStart = 8, 
     return [start, start + Math.ceil((hours.endMinutes - hours.startMinutes) / 60)];
 }
 
+/**
+ * Grid bounds widened to cover the given events. A visit booked outside working hours - which the
+ * "show all timeslots" picker allows - would otherwise sit at a negative offset and render above
+ * the grid, over the header, instead of inside it.
+ */
+export function gridHoursCovering(
+    hours: CalendarDayHours | null,
+    events: readonly CalendarEvent[],
+    days: readonly Date[],
+    fallbackStart = 8,
+    fallbackEnd = 20,
+): [number, number] {
+    let [start, end] = gridHoursFor(hours, fallbackStart, fallbackEnd);
+    const visible = new Set(days.map(day => day.toDateString()));
+
+    for (const event of events ?? []) {
+        const from = event.getStart();
+        if (!visible.has(from.toDateString())) {
+            continue;
+        }
+
+        const to = event.getEnd();
+        start = Math.min(start, Math.floor(from.getHours() + from.getMinutes() / 60));
+        end = Math.max(end, Math.ceil(to.getHours() + to.getMinutes() / 60));
+    }
+
+    start = Math.max(0, Math.min(start, 23));
+    end = Math.min(24, Math.max(end, start + 1));
+
+    return [start, end];
+}
+
 export type ScheduleBlockKind = 'dayOff' | 'outsideHours' | 'override';
 
 /**

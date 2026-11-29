@@ -7,7 +7,7 @@ import {CalendarDayHours} from "../../contracts/calendar-user-context";
 import {CalendarEventComponent} from "../core/components/event/calendar-event.component";
 import {CalendarGridComponent} from "../core/components/grid/calendar-grid.component";
 import {CdkDrag} from "@angular/cdk/drag-drop";
-import {getColor, getDayOffComment, gridHoursFor, isFullDayOff, isTimeOffBlock, scheduleBlocksFor, ScheduleBlockKind} from "../../util/util";
+import {getColor, getDayOffComment, gridHoursCovering, isFullDayOff, isTimeOffBlock, scheduleBlocksFor, ScheduleBlockKind} from "../../util/util";
 import {CalendarView} from "../core/entity";
 import {CalendarLocale} from "../../i18n/calendar-locale";
 import {CALENDAR_VIEWPORT} from "../../providers/calendar-viewport.provider";
@@ -103,11 +103,11 @@ export class CalendarWeekComponent {
     }
 
     startHourOf(): number {
-        return gridHoursFor(this.todaySchedule())[0];
+        return gridHoursCovering(this.todaySchedule(), this.taskList(), this.weekDays())[0];
     }
 
     endHourOf(): number {
-        return gridHoursFor(this.todaySchedule())[1];
+        return gridHoursCovering(this.todaySchedule(), this.taskList(), this.weekDays())[1];
     }
 
     /** @deprecated fallback for events without their own color once `event.getColor()` is populated */
