@@ -35,7 +35,7 @@ export class CalendarDayComponent {
     eventOpen = output<{ task: MasterTask; date: Date; anchor: HTMLElement }>();
 
     /** A press has to settle before it becomes a drag, or scrolling the day would move a booking. */
-    readonly dragStartDelay = { touch: 100, mouse: 0 };
+    readonly dragStartDelay = { touch: 50, mouse: 0 };
 
     onEventDrop = input<(task: MasterTask, oldStart: Date, newStart: Date) => void>(() => {});
     onEventResize = input<(task: MasterTask, oldEnd: Date, newEnd: Date) => void>(() => {});

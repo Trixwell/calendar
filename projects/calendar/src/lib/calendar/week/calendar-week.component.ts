@@ -130,7 +130,7 @@ export class CalendarWeekComponent {
      * a block rather than a hairline — a 20-minute visit is 20px at 60.
      */
     /** A touch swipe has to scroll the grid; only a deliberate hold starts a drag. */
-    readonly dragStartDelay = { touch: 100, mouse: 0 };
+    readonly dragStartDelay = { touch: 50, mouse: 0 };
 
     hourHeightPx(): number {
         return this.isMobile() ? 110 : 120;
