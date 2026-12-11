@@ -15,4 +15,6 @@ export interface CalendarEvent {
     getAmount(): number;
     getComment(): string;
     getCategoryId(): number | string | null;
+    /** Optional: who the booking is for, shown on the block when there is room. */
+    getClientName?(): string | null;
 }

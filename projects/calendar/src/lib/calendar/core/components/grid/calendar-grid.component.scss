@@ -87,7 +87,13 @@
     border-top-left-radius: tokens.$radius-16;
     border-top-right-radius: tokens.$radius-16;
     border-bottom: tokens.$border-1 solid tokens.$default-200;
-    position: relative;
+    // The grid spans the whole day, so the page scrolls a long way; without this the
+    // day names leave the viewport and the columns become unidentifiable.
+    position: sticky;
+    top: 0;
+    // Above the events (99) and the now-line (100), which otherwise paint over the
+    // pinned day names as they scroll underneath.
+    z-index: 110;
 
     .time-label {
         min-width: 75px;
@@ -440,5 +446,24 @@
 
     .now-line {
         left: 53px;
+    }
+}
+
+@media (max-width: 800px) {
+    :host {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-height: 0;
+    }
+
+    // The package only makes the *week* grid a scroller (overflow-x). Day view needs
+    // one too, or the bounded height just clips the hours away — and an ancestor with
+    // overflow:hidden ends up scrolled programmatically with no way to scroll back.
+    .calendar-grid {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
     }
 }

@@ -9,7 +9,7 @@
             <div class="event-month-attributes">
                 <span class="dot" [style.background-color]="isTimeOff() ? null : color()"></span>
                 <div class="time">
-                    <span>{{ event().getStart() | date:'HH:mm':undefined:locale.intlTag }}</span>
+                    <span>{{ shownStart() | date:'HH:mm':undefined:locale.intlTag }}</span>
                 </div>
                 <div class="title">
                     <span>
@@ -32,14 +32,12 @@
              [style.border-left-color]="isTimeOff() ? null : color()">
             <div class="event-block-attributes">
                 <div class="time">
-                    <span>{{ event().getStart() | date:'HH:mm':undefined:locale.intlTag }}
-                        – {{ event().getEnd() | date:'HH:mm':undefined:locale.intlTag }}</span>
+                    <span>{{ shownStart() | date:'HH:mm':undefined:locale.intlTag }}</span><span
+                        class="time-end"> – {{ shownEnd() | date:'HH:mm':undefined:locale.intlTag }}</span>
                 </div>
-                <div class="title">
-                    <span>
-                        {{ title() }}
-                    </span>
-                </div>
+                @if (clientName(); as client) {
+                    <span class="client">{{ client }}</span>
+                }
             </div>
         </div>
     }

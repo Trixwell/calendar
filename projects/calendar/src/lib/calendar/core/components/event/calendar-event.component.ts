@@ -21,6 +21,13 @@ export class CalendarEventComponent {
     color = input<string>('\'#5444dc\'');
     showDetailsModal = input<boolean>(true);
     /** Column within a cluster of overlapping bookings, so simultaneous visits sit side by side. */
+    /** Set while this block is being dragged, so it reads the time it would land on. */
+    previewStart = input<Date | null>(null);
+    previewEnd = input<Date | null>(null);
+    protected readonly clientName = computed(() => this.event().getClientName?.() ?? null);
+    protected readonly shownStart = computed(() => this.previewStart() ?? this.event().getStart());
+    protected readonly shownEnd = computed(() => this.previewEnd() ?? this.event().getEnd());
+
     lane = input<number>(0);
     lanes = input<number>(1);
 

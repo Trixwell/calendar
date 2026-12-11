@@ -4,13 +4,39 @@
 .calendar-day-slider{
     display: flex;
     width: 100%;
-    gap: tokens.$space-12;
     overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    // A swipe that runs past the last week stays on the strip instead of scrolling the
+    // page or starting a back-swipe. Axis-specific: the shorthand would trap the page too.
+    overscroll-behavior-x: contain;
     scrollbar-width: none;
     margin-top: tokens.$space-8;
+    // Quick taps on a day must not wait on double-tap zoom; vertical page scrolling
+    // from the strip still has to work, so the axis is not pinned.
+    touch-action: manipulation;
 
     &::-webkit-scrollbar{
         display: none;
+    }
+
+    &:focus-visible {
+        outline: 2px solid tokens.$violet-700;
+        outline-offset: 2px;
+        border-radius: tokens.$radius-8;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        scroll-behavior: smooth;
+    }
+
+    // One week per page; snapping must land exactly on a page, so it may not shrink.
+    &__page{
+        display: flex;
+        justify-content: space-between;
+        gap: tokens.$space-12;
+        flex: 0 0 100%;
+        min-width: 100%;
+        scroll-snap-align: start;
     }
 
     &__day{

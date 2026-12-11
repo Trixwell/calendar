@@ -31,7 +31,7 @@ import {LoadPercentComponent} from "../calendar-day-slider/load-percent/load-per
 import {CALENDAR_VIEWPORT} from "../../../../providers/calendar-viewport.provider";
 import {interval, Subscription} from "rxjs";
 import {CalendarView} from "../../entity";
-import {CdkDrag, CdkDragEnd, CdkDragStart} from "@angular/cdk/drag-drop";
+import {CdkDrag, CdkDragEnd, CdkDragMove, CdkDragStart} from "@angular/cdk/drag-drop";
 import {isSameDay} from "date-fns";
 import {CalendarLocale} from "../../../../i18n/calendar-locale";
 import {clampToRange, dateFromY, isFullDayOff, isPastDate, quantizeEndY, quantizeStartY} from "../../../../util/util";
@@ -63,6 +63,28 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
     selectableStartHour = computed(() => (this.workStartMinute() ?? this.startHour() * 60) / 60);
     selectableEndHour = computed(() => (this.workEndMinute() ?? this.endHour() * 60) / 60);
     hourHeight = input(60);
+    /** Hour the grid should be scrolled to on load; null leaves it at the top. */
+    focusHour = input<number | null>(null);
+    /** Slot to keep marked while something acts on it, e.g. an open action popover. */
+    highlightRange = input<{ start: Date; end: Date } | null>(null);
+
+    /** Position of `highlightRange` within its day column. */
+    readonly highlight = computed(() => {
+        const range = this.highlightRange();
+
+        if (!range) {
+            return null;
+        }
+
+        const minutes = (date: Date) => date.getHours() * 60 + date.getMinutes();
+        const top = (minutes(range.start) / 60 - this.startHour()) * this.hourHeight();
+        const height = Math.max(
+            (minutes(range.end) - minutes(range.start)) / 60 * this.hourHeight(),
+            this.hourHeight() / 4,
+        );
+
+        return { day: range.start, top, height };
+    });
 
     onSlotClick = input<(date: Date) => void>(() => {});
     onHeaderClick = input<(day: Date) => void>(() => {});
@@ -100,6 +122,39 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
     private gridBodyRect!: DOMRect;
     private dragPrevStart!: Date;
     private pendingDrag?: CdkDrag;
+    /** Day columns give the horizontal origin and pitch for snapping. */
+    private dragColumnRect: DOMRect | null = null;
+    /** Page y that `top: 0` renders at, calibrated from the dragged block itself. */
+    private dragOriginTop = 0;
+    /** Height of the block being dragged, so it cannot be snapped past the last hour. */
+    private dragHeight = 0;
+    private settleTimer = 0;
+    /** Scroll container the grid sits in, so a drag can reach hours that are off-screen. */
+    private dragScroller: HTMLElement | null = null;
+    private dragScrollStart = 0;
+    private autoScrollFrame = 0;
+    private autoScrollStep = 0;
+    /** Pointer travel CDK has applied, and the extra offset auto-scrolling owes the block. */
+    private dragDistance = { x: 0, y: 0 };
+    private scrollCompensation = 0;
+
+    /** Distance from a scrollport edge that starts auto-scrolling, and its top speed. */
+    private static readonly EDGE_ZONE_PX = 64;
+    private static readonly EDGE_SPEED_PX = 18;
+    private focusedRangeKey: string | null = null;
+    private focusedHour: number | null = null;
+    private todayScrolledKey: string | null = null;
+    /** Block held at its dropped position until the saved data comes back. */
+    private pendingCommit: { el: HTMLElement; drag: CdkDrag } | null = null;
+
+    private static readonly SETTLING_CLASS = 'event-wrapper--settling';
+    /** Backstop: if no new data ever arrives, put the block back where the data says. */
+    private static readonly SETTLE_TIMEOUT_MS = 8000;
+
+    /** Snapped start/end of the event under the cursor, so the block shows the time it would land on. */
+    readonly dragPreview = signal<{ eventId: unknown; start: Date; end: Date } | null>(null);
+    /** Snapped slot outline drawn under the dragged block. */
+    readonly dropTarget = signal<{ day: Date; top: number; height: number } | null>(null);
 
     private boundMove = this.onDocumentMove.bind(this);
     private boundUp = this.onDocumentUp.bind(this);
@@ -117,6 +172,49 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
 
     constructor(protected cdr: ChangeDetectorRef) {
         this.isMobile = this.viewport.isMobile;
+
+        // New data means the move has been saved (or rejected and reloaded); either way
+        // the template now lays the block out correctly, so release the held transform.
+        effect(() => {
+            this.events();
+            this.releaseSettled();
+        });
+
+        // A full-day grid opens at 00:00, which is never where the work is. Bring the
+        // working hours into view once per range rather than on every data refresh.
+        effect(() => {
+            const key = this.datesRangeKey();
+            const hour = this.focusHour();
+
+            if (hour == null) {
+                return;
+            }
+
+            // Bookings usually arrive after the first render, so the focus hour can move
+            // earlier once they do. Only an earlier hour re-scrolls; anything later would
+            // yank the view out from under someone already reading it.
+            const sameRange = key === this.focusedRangeKey;
+            if (sameRange && this.focusedHour !== null && hour >= this.focusedHour) {
+                return;
+            }
+
+            this.focusedRangeKey = key;
+            this.focusedHour = hour;
+            window.setTimeout(() => this.scrollToHour(hour));
+        });
+
+        // A week wider than the screen opens on Monday, which hides today for most of the
+        // week. Bring it into view once per range, not on every data refresh.
+        effect(() => {
+            const key = this.datesRangeKey();
+
+            if (key === this.todayScrolledKey) {
+                return;
+            }
+
+            this.todayScrolledKey = key;
+            window.setTimeout(() => this.scrollToToday());
+        });
 
         effect(() => {
             this.datesRangeKey();
@@ -190,32 +288,325 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
 
         this.dragPrevStart = (ev.source.data.event as CalendarEvent).getStart();
         this.gridBodyRect = this.containerRef.nativeElement.getBoundingClientRect();
+        // Measured once: reading it per pointer move would thrash layout. The column
+        // box is the origin events are positioned from, so it already accounts for the
+        // grid header and the column's own top margin.
+        const column = this.containerRef.nativeElement.querySelector('.day-col');
+        this.dragColumnRect = column ? column.getBoundingClientRect() : null;
+
+        // Derive the vertical origin from the block being dragged rather than from the
+        // column box: the block is laid out at `top: item.top` in the same coordinate
+        // space the drop outline uses, so this stays correct whatever the column's own
+        // margins and header happen to be.
+        const item = ev.source.data as { top?: number } | undefined;
+        const blockRect = ev.source.element.nativeElement.getBoundingClientRect();
+        this.dragOriginTop = blockRect.top - (item?.top ?? 0);
+        this.dragHeight = blockRect.height;
+
+        this.dragScroller = this.findScrollParent(this.containerRef.nativeElement);
+        this.dragScrollStart = this.dragScroller?.scrollTop ?? 0;
+        this.dragDistance = { x: 0, y: 0 };
+        this.scrollCompensation = 0;
+    }
+
+    /**
+     * Nearest scrollable ancestor in the *flattened* tree: the grid is usually slotted
+     * into a host whose scroller lives in its shadow root, which a plain parentNode walk
+     * never reaches.
+     */
+    private findScrollParent(el: HTMLElement): HTMLElement | null {
+        // Start at the element itself: on phones the grid is its own scroll container,
+        // so skipping straight to the parent finds nothing and edge-scroll never runs.
+        let node: Node | null = el;
+
+        while (node) {
+            if (node instanceof ShadowRoot) {
+                node = node.host;
+                continue;
+            }
+
+            if (node instanceof HTMLElement) {
+                const overflow = getComputedStyle(node).overflowY;
+                if (/auto|scroll/.test(overflow) && node.scrollHeight > node.clientHeight) {
+                    return node;
+                }
+            }
+
+            node = (node as Element).assignedSlot ?? node.parentNode;
+        }
+
+        return null;
+    }
+
+    /** Scrolls while the pointer rests near a scrollport edge, keeping the block under it. */
+    private updateAutoScroll(pointerY: number): void {
+        const scroller = this.dragScroller;
+
+        if (!scroller) {
+            return;
+        }
+
+        const rect = scroller.getBoundingClientRect();
+        const zone = CalendarGridComponent.EDGE_ZONE_PX;
+        const speed = CalendarGridComponent.EDGE_SPEED_PX;
+        const fromTop = pointerY - rect.top;
+        const fromBottom = rect.bottom - pointerY;
+
+        if (fromTop < zone) {
+            this.autoScrollStep = -speed * Math.min(1, (zone - fromTop) / zone);
+        } else if (fromBottom < zone) {
+            this.autoScrollStep = speed * Math.min(1, (zone - fromBottom) / zone);
+        } else {
+            this.autoScrollStep = 0;
+        }
+
+        if (this.autoScrollStep === 0) {
+            this.stopAutoScroll();
+            return;
+        }
+
+        if (!this.autoScrollFrame) {
+            this.autoScrollFrame = requestAnimationFrame(() => this.stepAutoScroll());
+        }
+    }
+
+    private stepAutoScroll(): void {
+        this.autoScrollFrame = 0;
+        const scroller = this.dragScroller;
+        const drag = this.pendingDrag;
+
+        if (!scroller || !drag || !this.isDragging || this.autoScrollStep === 0) {
+            return;
+        }
+
+        const before = scroller.scrollTop;
+        scroller.scrollTop = before + this.autoScrollStep;
+        const moved = scroller.scrollTop - before;
+
+        if (moved !== 0) {
+            // Content slid under the cursor; offset the block by as much so it stays
+            // where the pointer is instead of drifting away with the grid.
+            this.scrollCompensation += moved;
+            this.applyDragTransform(drag);
+            this.refreshDragPreview(drag);
+        }
+
+        this.autoScrollFrame = requestAnimationFrame(() => this.stepAutoScroll());
+    }
+
+    private stopAutoScroll(): void {
+        this.autoScrollStep = 0;
+
+        if (this.autoScrollFrame) {
+            cancelAnimationFrame(this.autoScrollFrame);
+            this.autoScrollFrame = 0;
+        }
+    }
+
+    /**
+     * Maps an element's top-left (page coords) onto the day column and 15-minute
+     * step it sits over. Drag preview and drop both go through here so what the
+     * block shows while moving is exactly what gets saved.
+     */
+    private resolveDropAt(elLeft: number, elTop: number): { dayIndex: number; top: number; start: Date } {
+        const origin = this.dragColumnRect!;
+        // The origin was captured in page coords; auto-scrolling moves the grid under it.
+        const scrolled = (this.dragScroller?.scrollTop ?? 0) - this.dragScrollStart;
+        const relY = elTop - (this.dragOriginTop - scrolled);
+        const relX = elLeft - origin.left;
+
+        // Leave room for the block itself: CDK clamps it to the grid body, so a target
+        // past the last hour would place it higher than the time it reports.
+        const maxY = Math.max(
+            0,
+            (this.endHour() - this.startHour()) * this.hourHeight() - this.dragHeight,
+        );
+        const top = quantizeStartY(Math.max(0, Math.min(maxY, relY)), this.hourHeight());
+
+        const dayIndex = Math.min(
+            Math.max(Math.floor(relX / origin.width), 0),
+            this.dates().length - 1,
+        );
+
+        return {
+            dayIndex,
+            top,
+            start: dateFromY(this.dates()[dayIndex], top, this.startHour(), this.endHour(), this.hourHeight()),
+        };
+    }
+
+    /**
+     * The block itself follows the pointer so dragging stays smooth; only the time it
+     * reports and the target outline quantise to the 15-minute step.
+     */
+    onEventDragMoved(ev: CdkDragMove): void {
+        if (!this.dragColumnRect) {
+            return;
+        }
+
+        this.dragDistance = { x: ev.distance.x, y: ev.distance.y };
+        this.applyDragTransform(ev.source);
+        this.refreshDragPreview(ev.source);
+        this.updateAutoScroll(ev.pointerPosition.y);
+    }
+
+    /**
+     * CDK rewrites the transform from pointer travel alone on every move, which would
+     * discard what auto-scrolling has scrolled past. Re-apply both together.
+     */
+    private applyDragTransform(drag: CdkDrag): void {
+        if (this.scrollCompensation === 0) {
+            return;
+        }
+
+        drag.element.nativeElement.style.transform =
+            `translate3d(${this.dragDistance.x}px, ${this.dragDistance.y + this.scrollCompensation}px, 0)`;
+    }
+
+    /** Recomputes the reported time and target outline from where the block currently sits. */
+    private refreshDragPreview(drag: CdkDrag): void {
+        const event = drag.data?.event as CalendarEvent | undefined;
+
+        if (!event || !this.dragColumnRect) {
+            return;
+        }
+
+        const elRect = drag.element.nativeElement.getBoundingClientRect();
+        const { dayIndex, top, start } = this.resolveDropAt(elRect.left, elRect.top);
+        const durationMs = event.getEnd().getTime() - event.getStart().getTime();
+
+        this.dragPreview.set({ eventId: event, start, end: new Date(start.getTime() + durationMs) });
+        this.dropTarget.set({ day: this.dates()[dayIndex], top, height: elRect.height });
+        this.cdr.markForCheck();
     }
 
     onEventDragEnded(ev: CdkDragEnd) {
-        const elRect = ev.source.element.nativeElement.getBoundingClientRect();
-        const relY = elRect.top  - this.gridBodyRect.top  - this.headerOffset;
-        const relX = elRect.left - this.gridBodyRect.left;
+        this.stopAutoScroll();
+        const el = ev.source.element.nativeElement;
+        const elRect = el.getBoundingClientRect();
+        const { dayIndex, top, start } = this.resolveDropAt(elRect.left, elRect.top);
 
-        const maxY = (this.endHour() - this.startHour()) * this.hourHeight();
-        const steppedTop = quantizeStartY(
-            Math.max(0, Math.min(maxY, relY)), this.hourHeight()
-        );
+        // Glide the short distance onto the slot instead of snapping there, then drop
+        // the transform: the block is laid out from the event's own start, so leaving
+        // it would keep the block hanging wherever it was released.
+        this.settleInto(el, elRect, dayIndex, top);
+        this.dragPreview.set(null);
+        this.dropTarget.set(null);
 
-        const idx = Math.min(Math.max(
-            Math.floor(relX / this.getCellWidth()
-            ), 0), this.dates().length - 1);
-        const day = this.dates()[idx];
+        this.onEventDrop()(ev.source.data.event, this.dragPrevStart, start);
 
-        const newDate = dateFromY(day, steppedTop, this.startHour(), this.endHour(), this.hourHeight());
-        newDate.setHours(newDate.getHours() - 1)
-
-        this.onEventDrop()(ev.source.data.event, this.dragPrevStart, newDate);
-
-        const kill = (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); };
-        document.addEventListener('click', kill, { capture: true, once: true });
+        // Swallow only the synthetic click this drag produces on this block. Armed for
+        // any target it would eat an unrelated click, and a drop that never produces one
+        // leaves it armed for good — several drags then cost several dead clicks
+        // elsewhere on the page.
+        const block = ev.source.element.nativeElement;
+        const kill = (e: MouseEvent) => {
+            if (e.target instanceof Node && block.contains(e.target)) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
+        };
+        document.addEventListener('click', kill, true);
+        window.setTimeout(() => document.removeEventListener('click', kill, true));
 
         this.isDragging = false;
+        this.cdr.markForCheck();
+    }
+
+    /**
+     * Scrolls today's column into view, leaving the sticky hour gutter clear. Does nothing
+     * when the grid does not scroll sideways, when today is not in range, or when the
+     * column is already fully visible.
+     */
+    private scrollToToday(): void {
+        const container = this.containerRef.nativeElement;
+
+        if (container.scrollWidth <= container.clientWidth + 1) {
+            return;
+        }
+
+        const index = this.dates().findIndex((date) => this.isToday(date));
+
+        if (index < 0) {
+            return;
+        }
+
+        const labels = container.querySelectorAll<HTMLElement>('.grid-header .day-label');
+        const label = labels[index];
+
+        if (!label) {
+            return;
+        }
+
+        const gutter = container.querySelector('.grid-header .time-label') as HTMLElement | null;
+        const gutterWidth = gutter?.offsetWidth ?? 0;
+        const containerLeft = container.getBoundingClientRect().left;
+        const labelRect = label.getBoundingClientRect();
+        const leftEdge = labelRect.left - containerLeft - gutterWidth;
+        const rightEdge = labelRect.right - containerLeft - container.clientWidth;
+
+        if (leftEdge >= 0 && rightEdge <= 0) {
+            return;
+        }
+
+        // Today goes to the left edge rather than just far enough to be visible: the days
+        // worth seeing are the ones still to come, not the one that has already passed.
+        container.scrollLeft += leftEdge;
+    }
+
+    /** Scrolls whichever ancestor scrolls so the given hour sits at the top of the view. */
+    private scrollToHour(hour: number): void {
+        const index = Math.round(hour - this.startHour());
+        const cell = this.headerCell?.nativeElement.children[index] as HTMLElement | undefined;
+
+        if (!cell) {
+            return;
+        }
+
+        // The day-name row is sticky, so without this margin it covers the hour we
+        // just scrolled to.
+        const header = this.containerRef.nativeElement.querySelector('.grid-header') as HTMLElement | null;
+        cell.style.scrollMarginTop = `${header?.offsetHeight ?? 0}px`;
+        cell.scrollIntoView({ block: 'start', behavior: 'auto' });
+    }
+
+    /**
+     * Glides the released block onto its slot and holds it there. The transform is only
+     * dropped once the saved booking comes back in `events()` — releasing it earlier
+     * would re-lay the block out at its old time until the request lands, which reads
+     * as the block jumping back a slot and then forward again.
+     */
+    private settleInto(el: HTMLElement, from: DOMRect, dayIndex: number, top: number): void {
+        const targetLeft = this.dragColumnRect!.left + dayIndex * this.dragColumnRect!.width;
+        const targetTop = this.dragOriginTop + top;
+        const transform = getComputedStyle(el).transform;
+        const current = new DOMMatrixReadOnly(transform === 'none' ? '' : transform);
+
+        el.classList.add(CalendarGridComponent.SETTLING_CLASS);
+        el.style.transform = `translate3d(${current.m41 + targetLeft - from.left}px, ${current.m42 + targetTop - from.top}px, 0)`;
+
+        const drag = this.pendingDrag;
+        this.pendingCommit = drag ? { el, drag } : null;
+
+        window.clearTimeout(this.settleTimer);
+        this.settleTimer = window.setTimeout(
+            () => this.releaseSettled(),
+            CalendarGridComponent.SETTLE_TIMEOUT_MS,
+        );
+    }
+
+    /** Hands layout back to the template. Synchronous so the new top is applied in the same paint. */
+    private releaseSettled(): void {
+        const pending = this.pendingCommit;
+        if (!pending) {
+            return;
+        }
+
+        this.pendingCommit = null;
+        window.clearTimeout(this.settleTimer);
+        pending.el.classList.remove(CalendarGridComponent.SETTLING_CLASS);
+        pending.el.style.transform = '';
+        pending.drag.reset();
         this.cdr.markForCheck();
     }
 
@@ -347,6 +738,8 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         this.selectingDay = null;
         this.cdr.markForCheck();
 
+        window.clearTimeout(this.settleTimer);
+        this.stopAutoScroll();
         document.removeEventListener('mousemove', this.boundMove);
         document.removeEventListener('mouseup', this.boundUp);
     }

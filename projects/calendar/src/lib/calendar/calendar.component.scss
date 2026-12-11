@@ -382,3 +382,28 @@ html {
 .mat-mdc-select-placeholder {
     padding-left: tokens.$space-12 !important;
 }
+
+// On phones the grid scrolls horizontally, which makes it the nearest scroll
+// container and leaves a sticky header with nothing to stick to. Give it a bounded
+// height instead so it scrolls vertically too and the header can pin inside it.
+@media (max-width: 800px) {
+    :host {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        overflow: hidden;
+    }
+
+    .calendar,
+    .calendar .base-box,
+    .calendar .calendar-views {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-height: 0;
+    }
+
+    .calendar .calendar-controls {
+        flex: 0 0 auto;
+    }
+}

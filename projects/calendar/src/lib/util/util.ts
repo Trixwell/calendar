@@ -206,8 +206,11 @@ export function scheduleBlocksFor(
 ): { top: number; height: number; kind: ScheduleBlockKind }[] {
     const gridStart = gridStartMinute;
     const isWorking = !!hours?.isWorkingDay && hours.endMinutes > hours.startMinutes;
+    // The after-hours segment has to reach the end of the grid, not the end of the
+    // working day — ending it at workEndMinute made it zero-length, so evenings were
+    // never marked once the grid started covering the whole day.
     const segments: [number, number][] = isWorking
-        ? [[gridStart, Math.min(hours.startMinutes, workEndMinute)], [Math.max(hours.endMinutes, gridStart), workEndMinute]]
+        ? [[gridStart, Math.min(hours.startMinutes, workEndMinute)], [Math.max(hours.endMinutes, gridStart), gridEndMinute]]
         : [[gridStart, gridEndMinute]];
     const kind: ScheduleBlockKind = isOverride ? 'override' : isWorking ? 'outsideHours' : 'dayOff';
     const timeOffs = taskList.filter(t => isTimeOffBlock(t) && t.getStart().toDateString() === day.toDateString());

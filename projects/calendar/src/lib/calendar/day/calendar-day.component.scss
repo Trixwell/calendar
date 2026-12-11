@@ -1,6 +1,45 @@
 @use 'tokens' as tokens;
 @use 'dark-tokens' as darkTokens;
 
+// Drag wrapper: same shape as the week view, so a booking can be picked up here too.
+.event-wrapper {
+    height: unset !important;
+    position: absolute;
+    width: 100%;
+    z-index: 2;
+}
+
+::ng-deep app-calendar-event .event-block {
+    position: static !important;
+    width: 100%;
+    min-width: 0;
+}
+
+// Slot the dragged booking would land on. Kept to an outline plus a wash so it
+// reads as a target without competing with the booking being moved.
+.drop-target {
+    position: absolute;
+    left: 0;
+    right: 0;
+    z-index: 0;
+    pointer-events: none;
+    border: 1px dashed rgba(89, 74, 225, 0.55);
+    border-radius: 4px;
+    background: rgba(89, 74, 225, 0.07);
+}
+
+// Only while a released block glides onto its slot — never during the drag itself,
+// which has to track the pointer exactly.
+.event-wrapper--settling {
+    transition: transform 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .event-wrapper--settling {
+        transition: none;
+    }
+}
+
 .day-wrapper {
     position: relative;
     height: 100%;
@@ -75,5 +114,46 @@
         font: tokens.$font-caption-s;
         top: tokens.$space-4;
         right: tokens.$space-4;
+    }
+}
+
+@media (max-width: 800px) {
+    :host {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-height: 0;
+    }
+
+    // Records summary stays put; only the grid below it scrolls.
+    app-records-summary {
+        flex: 0 0 auto;
+    }
+}
+
+// Marks the slot an action popover is acting on, so the time in the card is also
+// visible on the grid itself.
+.slot-highlight {
+    position: absolute;
+    left: 0;
+    right: 0;
+    z-index: 1;
+    pointer-events: none;
+    border-radius: 8px;
+    border: 1px solid rgba(89, 74, 225, 0.35);
+    background: rgba(89, 74, 225, 0.08);
+    box-shadow: 0 4px 12px rgba(89, 74, 225, 0.18);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .slot-highlight {
+        animation: slot-highlight-in 180ms cubic-bezier(0.2, 0, 0, 1) both;
+    }
+
+    @keyframes slot-highlight-in {
+        from {
+            opacity: 0;
+            transform: scaleY(0.9);
+        }
     }
 }

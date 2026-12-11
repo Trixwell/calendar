@@ -29,6 +29,7 @@ export const LABELS_UK: CalendarLabels = {
     'selectedDays': (n) => `Обрано ${n} ${days(n)}`,
 
     'grid.time': 'Час',
+    'daySlider.label': 'Дні, гортайте вліво або вправо',
 
     'month.freeSlots': 'Віконець',
     'month.more': (n) => `Ще ${n}`,

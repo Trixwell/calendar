@@ -1,14 +1,27 @@
-<div class="calendar-day-slider">
-    @for (sliderDay of visibleDays(); track sliderDay.getTime()) {
-        <button
-            type="button"
-            class="calendar-day-slider__day"
-            [class.calendar-day-slider__day--selected]="isSelectedDay(sliderDay)"
-            [class.calendar-day-slider__day--no-record]="!hasRecord(sliderDay)"
-            (click)="day.set(sliderDay)">
-            <p class="calendar-day-slider__weekday">{{ sliderDay | date:'EEEEEE':undefined:locale.intlTag }}</p>
-            <p class="calendar-day-slider__date">{{ sliderDay | date:'d':undefined:locale.intlTag }}</p>
-            <app-load-percent [date]="sliderDay" [taskList]="taskList()" />
-        </button>
+<div #track
+     class="calendar-day-slider"
+     tabindex="0"
+     role="group"
+     [attr.aria-label]="labels['daySlider.label']"
+     (scroll)="onScroll()"
+     (scrollend)="settle()"
+     (pointerdown)="onPressStart($event)"
+     (pointermove)="onPressMove($event)"
+     (pointercancel)="onPressCancel()">
+    @for (page of pages(); track page.slot) {
+        <div class="calendar-day-slider__page">
+            @for (sliderDay of page.days; track $index) {
+                <button
+                    type="button"
+                    class="calendar-day-slider__day"
+                    [class.calendar-day-slider__day--selected]="isSelectedDay(sliderDay)"
+                    [class.calendar-day-slider__day--no-record]="!hasRecord(sliderDay)"
+                    (click)="selectDay(sliderDay)">
+                    <p class="calendar-day-slider__weekday">{{ sliderDay | date:'EEEEEE':undefined:locale.intlTag }}</p>
+                    <p class="calendar-day-slider__date">{{ sliderDay | date:'d':undefined:locale.intlTag }}</p>
+                    <app-load-percent [date]="sliderDay" [taskList]="taskList()" />
+                </button>
+            }
+        </div>
     }
 </div>

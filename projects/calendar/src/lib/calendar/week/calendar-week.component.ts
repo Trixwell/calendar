@@ -2,12 +2,12 @@ import {ChangeDetectionStrategy, Component, computed, inject, input, model, outp
 import {MasterTask} from "../core/entity";
 import {User} from "../core/entity";
 import {CalendarEvent} from "../../contracts/calendar-event";
-import {format} from "date-fns";
+import {format, isSameDay} from "date-fns";
 import {CalendarDayHours} from "../../contracts/calendar-user-context";
 import {CalendarEventComponent} from "../core/components/event/calendar-event.component";
 import {CalendarGridComponent} from "../core/components/grid/calendar-grid.component";
 import {CdkDrag} from "@angular/cdk/drag-drop";
-import {getColor, getDayOffComment, gridHoursCovering, isFullDayOff, isTimeOffBlock, scheduleBlocksFor, ScheduleBlockKind} from "../../util/util";
+import {getColor, getDayOffComment, isFullDayOff, isTimeOffBlock, scheduleBlocksFor, ScheduleBlockKind} from "../../util/util";
 import {CalendarView} from "../core/entity";
 import {CalendarLocale} from "../../i18n/calendar-locale";
 import {CALENDAR_VIEWPORT} from "../../providers/calendar-viewport.provider";
@@ -98,16 +98,68 @@ export class CalendarWeekComponent {
 
         return scheduleBlocksFor(
             this.user().getDayHours(day), day, this.startHourOf() * 60, workEnd, gridEnd,
-            this.isMobile() ? 56 : 60, this.taskList(), format(day, 'yyyy-MM-dd') in this.user().dayHoursOverrides(),
+            this.hourHeightPx(), this.taskList(), format(day, 'yyyy-MM-dd') in this.user().dayHoursOverrides(),
         );
     }
 
+    /**
+     * Where the grid should open: the working day, or the earliest booking if one sits
+     * before it — an early task the master cannot see is worse than scrolling up.
+     */
+    focusHour(): number {
+        const schedule = this.todaySchedule();
+        const workStart = schedule ? Math.floor(schedule.startMinutes / 60) : 8;
+        const visible = new Set(this.weekDays().map((day) => day.toDateString()));
+
+        return this.taskList().reduce((earliest, task) => {
+            const start = task.getStart();
+
+            return visible.has(start.toDateString())
+                ? Math.min(earliest, start.getHours())
+                : earliest;
+        }, workStart);
+    }
+
+    /**
+     * Row height for one hour. Taller than the old 60 so short bookings still read as
+     * a block rather than a hairline — a 20-minute visit is 20px at 60.
+     */
+    /** A touch swipe has to scroll the grid; only a deliberate hold starts a drag. */
+    readonly dragStartDelay = { touch: 300, mouse: 0 };
+
+    hourHeightPx(): number {
+        return this.isMobile() ? 110 : 120;
+    }
+
     startHourOf(): number {
-        return gridHoursCovering(this.todaySchedule(), this.taskList(), this.weekDays())[0];
+        return 0;
     }
 
     endHourOf(): number {
-        return gridHoursCovering(this.todaySchedule(), this.taskList(), this.weekDays())[1];
+        return 24;
+    }
+
+    highlightRange = input<{ start: Date; end: Date } | null>(null);
+
+    /** The marked slot, only for the column it falls in. */
+    highlightFor(day: Date): { top: number; height: number } | null {
+        const band = this.calendarGrid?.highlight();
+
+        return band && isSameDay(band.day, day) ? band : null;
+    }
+
+    /** Snapped slot outline, only for the column the cursor is over. */
+    dropTargetFor(day: Date): { top: number; height: number } | null {
+        const target = this.calendarGrid?.dropTarget();
+
+        return target && isSameDay(target.day, day) ? target : null;
+    }
+
+    /** Snapped times for the block under the cursor; null for every other event. */
+    dragPreviewFor(event: CalendarEvent): { start: Date; end: Date } | null {
+        const preview = this.calendarGrid?.dragPreview();
+
+        return preview && preview.eventId === event ? preview : null;
     }
 
     /** @deprecated fallback for events without their own color once `event.getColor()` is populated */

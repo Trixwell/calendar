@@ -10,14 +10,18 @@
     position: absolute;
     left: 9px;
     right: 4px;
-    padding: tokens.$space-4 tokens.$space-8;
+    padding: 3px tokens.$space-8;
     border-radius: tokens.$radius-4;
     border-left-style: solid;
     border-left-width: 4px;
     cursor: pointer;
     box-sizing: border-box;
-    min-height: 3em;
+    // Was 3em, which inflated a 20-minute booking to roughly three quarters of an hour,
+    // so the block read as starting later than its own label said. Keep just enough for
+    // one line and let short bookings occupy the time they actually take.
+    min-height: 18px;
     overflow: hidden;
+    container-type: size;
 
     &.time-off {
         background-color: tokens.$default-100;
@@ -99,10 +103,11 @@
     .event-block {
         left: 4px;
         right: 2px;
-        padding: tokens.$space-8 tokens.$space-12;
+        // Vertical padding stays tight and min-height is not re-raised here: both would
+        // make a short booking paint over more of the grid than it occupies.
+        padding: 3px tokens.$space-8;
         border-radius: tokens.$radius-8;
         border-left-width: tokens.$border-3;
-        min-height: 2em;
 
         .title span {
             font: tokens.$font-caption-l;
@@ -114,19 +119,14 @@
             color: tokens.$default-500;
         }
 
+        // Same stacked order as desktop: the time leads, the client follows. The old
+        // side-by-side rule put the time second, which read as the wrong line first.
         .event-block-attributes {
             display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: tokens.$space-8;
-
-            .time {
-                order: 2;
-            }
-
-            .title {
-                order: 1;
-            }
+            flex-direction: column;
+            align-items: stretch;
+            justify-content: flex-start;
+            gap: tokens.$space-2;
         }
 
         .client-info {
@@ -174,5 +174,66 @@
                 display: none;
             }
         }
+    }
+}
+
+.event-block .event-block-attributes {
+    display: flex;
+    flex-direction: column;
+    gap: tokens.$space-2;
+    min-width: 0;
+}
+
+// A 20-minute booking leaves 32px of content box; two default-sized lines need 37
+// and would be clipped. Pin both lines to 14px so they fit the shortest two-line case.
+.event-block .time,
+.event-block .time span,
+.event-block .client {
+    font-size: 11px;
+    line-height: 14px;
+}
+
+.event-block .client {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+// Too short for the stacked time + title, so put them on one line instead of clipping.
+@container (max-height: 30px) {
+    .event-block .event-block-attributes {
+        display: flex;
+        flex-direction: row;
+        align-items: baseline;
+        gap: tokens.$space-4;
+        line-height: 1.1;
+    }
+
+    // The time is the anchor; the title is what gives way when the column is narrow.
+    .event-block .event-block-attributes .time {
+        flex: 0 0 auto;
+    }
+
+    // Not enough height for a second line: keep the start time and the client.
+    .event-block .event-block-attributes .client {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    // A short block has room for a start time or a range, not both; the start is the
+    // part that tells you where the booking sits.
+    .event-block .event-block-attributes .time .time-end {
+        display: none;
+    }
+}
+
+@container (max-height: 18px) {
+    .event-block .event-block-attributes {
+        gap: tokens.$space-2;
     }
 }

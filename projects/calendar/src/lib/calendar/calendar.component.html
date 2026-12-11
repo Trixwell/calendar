@@ -89,7 +89,7 @@
             </div>
         </div>
 
-        <div>
+        <div class="calendar-views">
             @switch (view()){
                 @case(CalendarView.YEAR){
                     <app-calendar-year
@@ -104,12 +104,14 @@
                 @case(CalendarView.WEEK){
                     @if (user; as currentUser) {
                         <app-calendar-week
+                            [highlightRange]="highlightRange()"
                             [startDate]="weekStart()"
                             [endDate]="weekEnd()"
                             [user]="currentUser"
                             [taskList]="task_list()"
                             [onRangeSelect]="onRangeSelect"
                             [onDayHeader]="onWeekDayHeader"
+                            [onEventDrop]="onEventDrop()"
                             [(selectedDays)]="selectedDays"
                             (eventOpen)="onEventOpen($event)">
                         </app-calendar-week>
@@ -140,10 +142,12 @@
                 @case(CalendarView.DAY){
                     @if (user; as currentUser) {
                         <app-calendar-day
+                            [highlightRange]="highlightRange()"
                             [day]="day"
                             [user]="currentUser"
                             [taskList]="task_list()"
                             [onRangeSelect]="onRangeSelect"
+                            [onEventDrop]="onEventDrop()"
                             [(selectedDays)]="selectedDays"
                             (eventOpen)="onEventOpen($event)">
                         </app-calendar-day>

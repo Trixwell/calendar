@@ -10,7 +10,9 @@
     [endHour]="endHourOf()"
     [workStartMinute]="todaySchedule()?.startMinutes ?? null"
     [workEndMinute]="todaySchedule()?.endMinutes ?? null"
-    [hourHeight]="isMobile() ? 56 : 60"
+    [highlightRange]="highlightRange()"
+    [focusHour]="focusHour()"
+    [hourHeight]="hourHeightPx()"
     [onSlotClick]="onSlotClick()"
     [onHeaderClick]="onDayHeader()"
     [onRangeSelect]="onRangeSelect()"
@@ -19,6 +21,20 @@
 >
     <ng-template #dayCol let-day let-events="events">
         <div>
+
+            @if (highlightFor(day); as band) {
+                <div class="slot-highlight"
+                     [style.top.px]="band.top"
+                     [style.height.px]="band.height"
+                     aria-hidden="true"></div>
+            }
+
+            @if (dropTargetFor(day); as target) {
+                <div class="drop-target"
+                     [style.top.px]="target.top"
+                     [style.height.px]="target.height"
+                     aria-hidden="true"></div>
+            }
 
             @if (isFullDayOff(day, taskList())) {
                 <div class="day-off-overlay"
@@ -62,44 +78,29 @@
                                 <span class="label">{{ item.event.getTitle(labels) }}</span>
                             </div>
                         } @else {
-                            @if (!isMobile()) {
-                                <div
-                                    class="event-wrapper"
-                                    cdkDrag
-                                    [cdkDragData]="item"
-                                    cdkDragBoundary=".grid-body"
-                                    (cdkDragStarted)="calendarGrid.onEventDragStarted($event)"
-                                    (cdkDragEnded)="calendarGrid.onEventDragEnded($event)"
-                                    [style.top.px]="item.top"
-                                    [style.height.px]="item.height"
-                                    [style.left.%]="item.lane * 100 / item.lanes"
-                                    [style.width.%]="100 / item.lanes"
-                                    (click)="onEventClick(item.event, day, $event)">
-                                    <app-calendar-event
-                                        [event]="item.event"
-                                        [top]="item.top"
-                                        [height]="item.height"
-                                        [color]="resolveColor(item.event)">
-                                    </app-calendar-event>
-                                </div>
-                            }
-
-                            @if (isMobile()) {
-                                <div
-                                    class="event-wrapper"
-                                    [style.top.px]="item.top"
-                                    [style.height.px]="item.height"
-                                    [style.left.%]="item.lane * 100 / item.lanes"
-                                    [style.width.%]="100 / item.lanes"
-                                    (click)="onEventClick(item.event, day, $event)">
-                                    <app-calendar-event
-                                        [event]="item.event"
-                                        [top]="item.top"
-                                        [height]="item.height"
-                                        [color]="resolveColor(item.event)">
-                                    </app-calendar-event>
-                                </div>
-                            }
+                            <div
+                                class="event-wrapper"
+                                cdkDrag
+                                [cdkDragData]="item"
+                                cdkDragBoundary=".grid-body"
+                                [cdkDragStartDelay]="dragStartDelay"
+                                (cdkDragMoved)="calendarGrid.onEventDragMoved($event)"
+                                (cdkDragStarted)="calendarGrid.onEventDragStarted($event)"
+                                (cdkDragEnded)="calendarGrid.onEventDragEnded($event)"
+                                [style.top.px]="item.top"
+                                [style.height.px]="item.height"
+                                [style.left.%]="item.lane * 100 / item.lanes"
+                                [style.width.%]="100 / item.lanes"
+                                (click)="onEventClick(item.event, day, $event)">
+                                <app-calendar-event
+                                    [event]="item.event"
+                                    [top]="item.top"
+                                    [height]="item.height"
+                                    [previewStart]="dragPreviewFor(item.event)?.start ?? null"
+                                    [previewEnd]="dragPreviewFor(item.event)?.end ?? null"
+                                    [color]="resolveColor(item.event)">
+                                </app-calendar-event>
+                            </div>
                         }
                     </div>
                 }

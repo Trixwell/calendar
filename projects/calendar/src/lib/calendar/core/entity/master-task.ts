@@ -137,6 +137,16 @@ export class MasterTask implements CalendarEvent {
         return new Date(this.approximate_end_time);
     }
 
+    public getClientName(): string | null {
+        const [first, ...rest] = this.clientList ?? [];
+
+        if (!first) {
+            return null;
+        }
+
+        return rest.length ? `${first.fullName} +${rest.length}` : first.fullName;
+    }
+
     public getDurationMinutes(): number {
         return Number(this.duration) || 0;
     }

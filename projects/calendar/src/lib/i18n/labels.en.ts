@@ -18,6 +18,7 @@ export const LABELS_EN: CalendarLabels = {
     'selectedDays': (n) => `${n} ${pluralRules.select(n) === 'one' ? 'day' : 'days'} selected`,
 
     'grid.time': 'Time',
+    'daySlider.label': 'Days, swipe left or right',
 
     'month.freeSlots': 'Free slots',
     'month.more': (n) => `${n} more`,

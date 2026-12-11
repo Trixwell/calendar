@@ -26,6 +26,7 @@ export interface CalendarLabels {
     'selectedDays': (n: number) => string;
 
     'grid.time': string;
+    'daySlider.label': string;
 
     'month.freeSlots': string;
     'month.more': (n: number) => string;

@@ -172,6 +172,12 @@ export class CalendarComponent implements OnInit{
         this.day.set(start);
     }
 
+    /** Slot to keep marked on the grid, e.g. while its action popover is open. */
+    highlightRange = input<{ start: Date; end: Date } | null>(null);
+
+    /** Drag-drop reschedule from the week grid; MasterTask, its previous start, and the snapped new start. */
+    onEventDrop = input<(task: MasterTask, oldStart: Date, newStart: Date) => void>(() => {});
+
     onRangeSelect = (start: Date, end: Date) => {
         this.rangeSelected.emit({start, end});
     };
