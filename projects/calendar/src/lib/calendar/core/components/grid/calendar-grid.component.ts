@@ -176,8 +176,12 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         oldEnd: Date;
         newEnd: Date;
     } | null = null;
-    /** Block held at the length it was resized to until the saved length comes back. */
-    private pendingResize: HTMLElement | null = null;
+    /** Block held at the length it was resized to until that length comes back in the data. */
+    private pendingResize: {
+        el: HTMLElement;
+        event: CalendarEvent;
+        expectedEnd: number;
+    } | null = null;
     private resizeTimer = 0;
     private boundResizeMove = this.onResizeMove.bind(this);
     private boundResizeUp = this.onResizeUp.bind(this);
@@ -202,9 +206,25 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         // New data means the move has been saved (or rejected and reloaded); either way
         // the template now lays the block out correctly, so release the held transform.
         effect(() => {
-            this.events();
+            const events = this.events();
             this.releaseSettled();
-            this.releaseResized();
+
+            // Only the refresh that actually carries the new length may release the block.
+            // A reload emits at least once before the saved data arrives, and releasing on
+            // that emission drops the block to its minimum height until the data lands.
+            const pending = this.pendingResize;
+
+            if (!pending) {
+                return;
+            }
+
+            const saved = events.find(
+                (event) => event.getId() === pending.event.getId()
+            );
+
+            if (saved && saved.getEnd().getTime() === pending.expectedEnd) {
+                this.releaseResized();
+            }
         });
 
         // A full-day grid opens at 00:00, which is never where the work is. Bring the
@@ -805,9 +825,16 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         const hourHeight = this.hourHeight();
         const minHeight = (CalendarGridComponent.MIN_DURATION_MINUTES / 60) * hourHeight;
         const maxBottom = (this.endHour() - this.startHour()) * hourHeight;
+        // Nearest quarter rather than the one above: `quantizeEndY` rounds a selection up
+        // so it covers the slot being pointed at, but an edge being dragged should sit
+        // where the finger is, not a quarter of an hour below it.
+        const step = hourHeight / 4;
         const bottom = Math.min(
             maxBottom,
-            Math.max(resize.topY + minHeight, quantizeEndY(resize.bottomY + travel, hourHeight))
+            Math.max(
+                resize.topY + minHeight,
+                Math.round((resize.bottomY + travel) / step) * step
+            )
         );
 
         this.paintResize(resize, bottom - resize.topY);
@@ -839,13 +866,17 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         }
 
         if (!resize.moved || resize.newEnd.getTime() === resize.oldEnd.getTime()) {
-            this.releaseResized(resize.el);
+            this.releaseResized({ el: resize.el, event: resize.event });
             return;
         }
 
         // Held at the length it was let go at — dropping the height here would snap the
         // block back to its old size for as long as the save takes and then grow again.
-        this.pendingResize = resize.el;
+        this.pendingResize = {
+            el: resize.el,
+            event: resize.event,
+            expectedEnd: resize.newEnd.getTime(),
+        };
         window.clearTimeout(this.resizeTimer);
         this.resizeTimer = window.setTimeout(
             () => this.releaseResized(),
@@ -868,18 +899,31 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         (block ?? resize.el).style.setProperty('height', `${height}px`, 'important');
     }
 
-    /** Hands the height back to the template, once the saved length has come back. */
-    private releaseResized(target?: HTMLElement): void {
-        const el = target ?? this.pendingResize;
+    /**
+     * Hands the height back to the template, once the saved length has come back.
+     *
+     * The template's own `[style.height.px]` writes into the same inline declaration the
+     * preview overwrote, so clearing the property leaves the block with no height at all:
+     * it drops to its min-height and stays a sliver until something else makes Angular
+     * write that binding again. Putting the laid-out height back, in the shape the
+     * template writes it, hands the block over without that gap.
+     */
+    private releaseResized(target?: { el: HTMLElement; event: CalendarEvent }): void {
+        const pending = target ?? this.pendingResize;
 
-        if (!el) {
+        if (!pending) {
             return;
         }
 
         this.pendingResize = null;
         window.clearTimeout(this.resizeTimer);
-        const block = el.querySelector('.event-block') as HTMLElement | null;
-        (block ?? el).style.removeProperty('height');
+
+        const { el, event } = pending;
+        const laidOut =
+            ((event.getEnd().getTime() - event.getStart().getTime()) / 3_600_000) * this.hourHeight();
+        const block = (el.querySelector('.event-block') as HTMLElement | null) ?? el;
+        block.style.setProperty('height', `${laidOut}px`);
+
         this.dragPreview.set(null);
         this.cdr.markForCheck();
     }
