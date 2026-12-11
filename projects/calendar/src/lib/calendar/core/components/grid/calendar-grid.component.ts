@@ -92,6 +92,10 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
     onEventDrop = input<
         (event: CalendarEvent, oldStart: Date, newStart: Date) => void
     >(() => {});
+    /** Dragging a block's bottom edge: same start, a length the master chose. */
+    onEventResize = input<
+        (event: CalendarEvent, oldEnd: Date, newEnd: Date) => void
+    >(() => {});
 
     selectedDates = model<Date[]>([]);
 
@@ -155,6 +159,19 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
     readonly dragPreview = signal<{ eventId: unknown; start: Date; end: Date } | null>(null);
     /** Snapped slot outline drawn under the dragged block. */
     readonly dropTarget = signal<{ day: Date; top: number; height: number } | null>(null);
+
+    /** Shortest a booking may be dragged down to, so it cannot be resized out of existence. */
+    private static readonly MIN_DURATION_MINUTES = 15;
+    private resize: {
+        event: CalendarEvent;
+        el: HTMLElement;
+        day: Date;
+        topPx: number;
+        oldEnd: Date;
+        newEnd: Date;
+    } | null = null;
+    private boundResizeMove = this.onResizeMove.bind(this);
+    private boundResizeUp = this.onResizeUp.bind(this);
 
     private boundMove = this.onDocumentMove.bind(this);
     private boundUp = this.onDocumentUp.bind(this);
@@ -720,6 +737,110 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
 
         document.addEventListener('mousemove', this.boundMove);
         document.addEventListener('mouseup', this.boundUp);
+    }
+
+    /**
+     * Grab of a block's bottom edge. The block keeps its start and follows the pointer
+     * with its height, quantised to the same quarter-hour the grid snaps everything else
+     * to, and never shorter than MIN_DURATION_MINUTES.
+     */
+    onEventResizeStart(event: CalendarEvent, day: Date, e: PointerEvent): void {
+        const wrapper = (e.target as HTMLElement).closest(
+            '.event-wrapper'
+        ) as HTMLElement | null;
+
+        if (!wrapper) {
+            return;
+        }
+
+        // The block body is draggable; without this the grab would start a move instead.
+        e.preventDefault();
+        e.stopPropagation();
+
+        this.resize = {
+            event,
+            el: wrapper,
+            day,
+            topPx: wrapper.offsetTop,
+            oldEnd: event.getEnd(),
+            newEnd: event.getEnd(),
+        };
+
+        wrapper.setPointerCapture?.(e.pointerId);
+        document.addEventListener('pointermove', this.boundResizeMove);
+        document.addEventListener('pointerup', this.boundResizeUp);
+        document.addEventListener('pointercancel', this.boundResizeUp);
+    }
+
+    private onResizeMove(e: PointerEvent): void {
+        const resize = this.resize;
+
+        if (!resize) {
+            return;
+        }
+
+        e.preventDefault();
+
+        const body = this.containerRef.nativeElement.querySelector(
+            '.grid-body'
+        ) as HTMLElement | null;
+
+        if (!body) {
+            return;
+        }
+
+        const hourHeight = this.hourHeight();
+        const minHeight = (CalendarGridComponent.MIN_DURATION_MINUTES / 60) * hourHeight;
+        const maxBottom = (this.endHour() - this.startHour()) * hourHeight;
+        const pointerY = e.clientY - body.getBoundingClientRect().top;
+        const bottom = Math.min(
+            maxBottom,
+            Math.max(resize.topPx + minHeight, quantizeEndY(pointerY, hourHeight))
+        );
+
+        // The wrapper is `height: unset !important` and the painted block takes its height
+        // from the event component, so the preview height goes on the block itself.
+        const block = resize.el.querySelector('.event-block') as HTMLElement | null;
+        (block ?? resize.el).style.setProperty(
+            'height',
+            `${bottom - resize.topPx}px`,
+            'important'
+        );
+        resize.newEnd = dateFromY(
+            resize.day,
+            bottom,
+            this.startHour(),
+            this.endHour(),
+            hourHeight
+        );
+
+        // The block renders the previewed range, so the time updates as the edge moves.
+        this.dragPreview.set({
+            eventId: resize.event,
+            start: resize.event.getStart(),
+            end: resize.newEnd,
+        });
+    }
+
+    private onResizeUp(): void {
+        const resize = this.resize;
+        document.removeEventListener('pointermove', this.boundResizeMove);
+        document.removeEventListener('pointerup', this.boundResizeUp);
+        document.removeEventListener('pointercancel', this.boundResizeUp);
+        this.resize = null;
+        this.dragPreview.set(null);
+
+        if (!resize) {
+            return;
+        }
+
+        // The inline height was only for the drag; the block is laid out from the event.
+        const block = resize.el.querySelector('.event-block') as HTMLElement | null;
+        (block ?? resize.el).style.removeProperty('height');
+
+        if (resize.newEnd.getTime() !== resize.oldEnd.getTime()) {
+            this.onEventResize()(resize.event, resize.oldEnd, resize.newEnd);
+        }
     }
 
     private onDocumentUp(e: MouseEvent) {

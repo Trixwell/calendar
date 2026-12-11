@@ -147,3 +147,28 @@
         }
     }
 }
+
+// Grab strip along a block's bottom edge. Tall enough to hit with a finger, drawn only
+// as a short bar so it does not read as part of the booking.
+.event-resize-handle {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 16px;
+    z-index: 3;
+    cursor: ns-resize;
+    touch-action: none;
+
+    &::after {
+        content: '';
+        position: absolute;
+        left: 50%;
+        bottom: 3px;
+        width: 28px;
+        height: 3px;
+        transform: translateX(-50%);
+        border-radius: 999px;
+        background: rgba(89, 74, 225, 0.45);
+    }
+}

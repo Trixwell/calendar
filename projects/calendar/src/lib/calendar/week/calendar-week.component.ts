@@ -89,6 +89,11 @@ export class CalendarWeekComponent {
 
     onSlotClick = input<(date: Date) => void>(() => {});
     onEventDrop = input<(task: MasterTask, oldStart: Date, newStart: Date) => void>(() => {});
+    onEventResize = input<(task: MasterTask, oldEnd: Date, newEnd: Date) => void>(() => {});
+
+    handleEventResize = (event: CalendarEvent, oldEnd: Date, newEnd: Date): void => {
+        this.onEventResize()(event as MasterTask, oldEnd, newEnd);
+    };
     onDayHeader = input<(date: Date) => void>(() => {});
     onRangeSelect = input<(start: Date, end: Date) => void>(() => {});
 

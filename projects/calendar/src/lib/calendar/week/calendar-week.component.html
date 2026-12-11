@@ -17,6 +17,7 @@
     [onHeaderClick]="onDayHeader()"
     [onRangeSelect]="onRangeSelect()"
     [onEventDrop]="handleEventDrop"
+    [onEventResize]="handleEventResize"
     [(selectedDates)]="selectedDays"
 >
     <ng-template #dayCol let-day let-events="events">
@@ -92,6 +93,9 @@
                                 [style.left.%]="item.lane * 100 / item.lanes"
                                 [style.width.%]="100 / item.lanes"
                                 (click)="onEventClick(item.event, day, $event)">
+                                <div class="event-resize-handle"
+                                     (pointerdown)="calendarGrid.onEventResizeStart(item.event, day, $event)"
+                                     aria-hidden="true"></div>
                                 <app-calendar-event
                                     [event]="item.event"
                                     [top]="item.top"

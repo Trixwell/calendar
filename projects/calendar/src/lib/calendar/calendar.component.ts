@@ -177,6 +177,7 @@ export class CalendarComponent implements OnInit{
 
     /** Drag-drop reschedule from the week grid; MasterTask, its previous start, and the snapped new start. */
     onEventDrop = input<(task: MasterTask, oldStart: Date, newStart: Date) => void>(() => {});
+    onEventResize = input<(task: MasterTask, oldEnd: Date, newEnd: Date) => void>(() => {});
 
     onRangeSelect = (start: Date, end: Date) => {
         this.rangeSelected.emit({start, end});

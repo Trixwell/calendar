@@ -38,6 +38,11 @@ export class CalendarDayComponent {
     readonly dragStartDelay = { touch: 300, mouse: 0 };
 
     onEventDrop = input<(task: MasterTask, oldStart: Date, newStart: Date) => void>(() => {});
+    onEventResize = input<(task: MasterTask, oldEnd: Date, newEnd: Date) => void>(() => {});
+
+    handleEventResize = (event: CalendarEvent, oldEnd: Date, newEnd: Date): void => {
+        this.onEventResize()(event as MasterTask, oldEnd, newEnd);
+    };
 
     handleEventDrop = (event: CalendarEvent, oldStart: Date, newStart: Date): void => {
         this.onEventDrop()(event as MasterTask, oldStart, newStart);
