@@ -95,6 +95,8 @@
                                 (click)="onEventClick(item.event, day, $event)">
                                 <div class="event-resize-handle"
                                      (pointerdown)="calendarGrid.onEventResizeStart(item.event, day, $event)"
+                                     (mousedown)="$event.stopPropagation()"
+                                     (touchstart)="$event.stopPropagation()"
                                      aria-hidden="true"></div>
                                 <app-calendar-event
                                     [event]="item.event"

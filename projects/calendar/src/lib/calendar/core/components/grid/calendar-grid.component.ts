@@ -162,14 +162,23 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
 
     /** Shortest a booking may be dragged down to, so it cannot be resized out of existence. */
     private static readonly MIN_DURATION_MINUTES = 15;
+    /** Travel a grab has to cover before it counts as a resize rather than a tap. */
+    private static readonly RESIZE_THRESHOLD_PX = 4;
     private resize: {
         event: CalendarEvent;
         el: HTMLElement;
         day: Date;
-        topPx: number;
+        /** Where the block's top and bottom edges sit in the column's own coordinates. */
+        topY: number;
+        bottomY: number;
+        startClientY: number;
+        moved: boolean;
         oldEnd: Date;
         newEnd: Date;
     } | null = null;
+    /** Block held at the length it was resized to until the saved length comes back. */
+    private pendingResize: HTMLElement | null = null;
+    private resizeTimer = 0;
     private boundResizeMove = this.onResizeMove.bind(this);
     private boundResizeUp = this.onResizeUp.bind(this);
 
@@ -195,6 +204,7 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         effect(() => {
             this.events();
             this.releaseSettled();
+            this.releaseResized();
         });
 
         // A full-day grid opens at 00:00, which is never where the work is. Bring the
@@ -512,19 +522,7 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
 
         this.onEventDrop()(ev.source.data.event, this.dragPrevStart, start);
 
-        // Swallow only the synthetic click this drag produces on this block. Armed for
-        // any target it would eat an unrelated click, and a drop that never produces one
-        // leaves it armed for good — several drags then cost several dead clicks
-        // elsewhere on the page.
-        const block = ev.source.element.nativeElement;
-        const kill = (e: MouseEvent) => {
-            if (e.target instanceof Node && block.contains(e.target)) {
-                e.preventDefault();
-                e.stopPropagation();
-            }
-        };
-        document.addEventListener('click', kill, true);
-        window.setTimeout(() => document.removeEventListener('click', kill, true));
+        this.swallowClickOn(ev.source.element.nativeElement);
 
         this.isDragging = false;
         this.cdr.markForCheck();
@@ -743,6 +741,9 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
      * Grab of a block's bottom edge. The block keeps its start and follows the pointer
      * with its height, quantised to the same quarter-hour the grid snaps everything else
      * to, and never shorter than MIN_DURATION_MINUTES.
+     *
+     * Nothing is painted until the pointer has travelled RESIZE_THRESHOLD_PX, so a press
+     * that turns out to be a tap leaves the block exactly as it was.
      */
     onEventResizeStart(event: CalendarEvent, day: Date, e: PointerEvent): void {
         const wrapper = (e.target as HTMLElement).closest(
@@ -757,11 +758,22 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         e.preventDefault();
         e.stopPropagation();
 
+        const hourHeight = this.hourHeight();
+        const start = event.getStart();
+        // Laid out the same way the template lays the block out, so the preview starts at
+        // exactly the height already on screen. Reading it off the DOM instead would mix
+        // the column's own coordinate space with the pointer's and jump on the first move.
+        const topY =
+            ((start.getHours() * 60 + start.getMinutes()) / 60 - this.startHour()) * hourHeight;
+
         this.resize = {
             event,
             el: wrapper,
             day,
-            topPx: wrapper.offsetTop,
+            topY,
+            bottomY: topY + ((event.getEnd().getTime() - start.getTime()) / 3_600_000) * hourHeight,
+            startClientY: e.clientY,
+            moved: false,
             oldEnd: event.getEnd(),
             newEnd: event.getEnd(),
         };
@@ -779,33 +791,26 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
             return;
         }
 
-        e.preventDefault();
+        const travel = e.clientY - resize.startClientY;
 
-        const body = this.containerRef.nativeElement.querySelector(
-            '.grid-body'
-        ) as HTMLElement | null;
-
-        if (!body) {
+        // A tap carries a pixel or two of travel with it. Previewing that would flash the
+        // block down to its minimum and back for what the master meant as a press.
+        if (!resize.moved && Math.abs(travel) < CalendarGridComponent.RESIZE_THRESHOLD_PX) {
             return;
         }
+
+        e.preventDefault();
+        resize.moved = true;
 
         const hourHeight = this.hourHeight();
         const minHeight = (CalendarGridComponent.MIN_DURATION_MINUTES / 60) * hourHeight;
         const maxBottom = (this.endHour() - this.startHour()) * hourHeight;
-        const pointerY = e.clientY - body.getBoundingClientRect().top;
         const bottom = Math.min(
             maxBottom,
-            Math.max(resize.topPx + minHeight, quantizeEndY(pointerY, hourHeight))
+            Math.max(resize.topY + minHeight, quantizeEndY(resize.bottomY + travel, hourHeight))
         );
 
-        // The wrapper is `height: unset !important` and the painted block takes its height
-        // from the event component, so the preview height goes on the block itself.
-        const block = resize.el.querySelector('.event-block') as HTMLElement | null;
-        (block ?? resize.el).style.setProperty(
-            'height',
-            `${bottom - resize.topPx}px`,
-            'important'
-        );
+        this.paintResize(resize, bottom - resize.topY);
         resize.newEnd = dateFromY(
             resize.day,
             bottom,
@@ -828,19 +833,71 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         document.removeEventListener('pointerup', this.boundResizeUp);
         document.removeEventListener('pointercancel', this.boundResizeUp);
         this.resize = null;
-        this.dragPreview.set(null);
 
         if (!resize) {
             return;
         }
 
-        // The inline height was only for the drag; the block is laid out from the event.
-        const block = resize.el.querySelector('.event-block') as HTMLElement | null;
-        (block ?? resize.el).style.removeProperty('height');
-
-        if (resize.newEnd.getTime() !== resize.oldEnd.getTime()) {
-            this.onEventResize()(resize.event, resize.oldEnd, resize.newEnd);
+        if (!resize.moved || resize.newEnd.getTime() === resize.oldEnd.getTime()) {
+            this.releaseResized(resize.el);
+            return;
         }
+
+        // Held at the length it was let go at — dropping the height here would snap the
+        // block back to its old size for as long as the save takes and then grow again.
+        this.pendingResize = resize.el;
+        window.clearTimeout(this.resizeTimer);
+        this.resizeTimer = window.setTimeout(
+            () => this.releaseResized(),
+            CalendarGridComponent.SETTLE_TIMEOUT_MS,
+        );
+
+        // The block carries a click handler that opens the booking; without this the
+        // resize ends with the booking's card over it.
+        this.swallowClickOn(resize.el);
+
+        this.onEventResize()(resize.event, resize.oldEnd, resize.newEnd);
+    }
+
+    /**
+     * The wrapper is `height: unset !important` and the painted block takes its height
+     * from the event component, so the preview height goes on the block itself.
+     */
+    private paintResize(resize: { el: HTMLElement }, height: number): void {
+        const block = resize.el.querySelector('.event-block') as HTMLElement | null;
+        (block ?? resize.el).style.setProperty('height', `${height}px`, 'important');
+    }
+
+    /** Hands the height back to the template, once the saved length has come back. */
+    private releaseResized(target?: HTMLElement): void {
+        const el = target ?? this.pendingResize;
+
+        if (!el) {
+            return;
+        }
+
+        this.pendingResize = null;
+        window.clearTimeout(this.resizeTimer);
+        const block = el.querySelector('.event-block') as HTMLElement | null;
+        (block ?? el).style.removeProperty('height');
+        this.dragPreview.set(null);
+        this.cdr.markForCheck();
+    }
+
+    /**
+     * Swallows only the synthetic click this gesture produces on this block. Armed for any
+     * target it would eat an unrelated click, and a gesture that never produces one leaves
+     * it armed for good.
+     */
+    private swallowClickOn(block: HTMLElement): void {
+        const kill = (e: MouseEvent) => {
+            if (e.target instanceof Node && block.contains(e.target)) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
+        };
+        document.addEventListener('click', kill, true);
+        window.setTimeout(() => document.removeEventListener('click', kill, true));
     }
 
     private onDocumentUp(e: MouseEvent) {
@@ -953,6 +1010,12 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         this.timerLine?.unsubscribe();
         document.removeEventListener('mousemove', this.boundMove);
         document.removeEventListener('mouseup', this.boundUp);
+        // Swiping to another day tears the grid down mid-grab; the listeners outlive it
+        // otherwise and keep resizing a block that is no longer on screen.
+        document.removeEventListener('pointermove', this.boundResizeMove);
+        document.removeEventListener('pointerup', this.boundResizeUp);
+        document.removeEventListener('pointercancel', this.boundResizeUp);
+        window.clearTimeout(this.resizeTimer);
     }
 
     protected Date = Date;

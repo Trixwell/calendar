@@ -156,6 +156,9 @@
     right: 0;
     bottom: 0;
     height: 16px;
+    // A quarter-hour booking is only as tall as the strip, and a strip covering the whole
+    // block leaves no face left to tap open.
+    max-height: 50%;
     z-index: 3;
     cursor: ns-resize;
     touch-action: none;
