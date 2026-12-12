@@ -11,7 +11,7 @@ import {
 import {DatePipe} from '@angular/common';
 import {MatButtonModule} from '@angular/material/button';
 import {CalendarLocale} from '../../../../../i18n/calendar-locale';
-import {clampToRange, dateFromY, isPastDate, quantizeEndY, quantizeStartY} from '../../../../../util/util';
+import {clampToRange, dateFromY, isPastDate, quantizeNearestY, quantizeTapY} from '../../../../../util/util';
 
 @Component({
     selector: 'app-mobile-range-selection',
@@ -156,7 +156,12 @@ export class MobileRangeSelectionComponent implements OnDestroy {
 
         const containerRect = this.containerEl.getBoundingClientRect();
         const rawY = Math.max(this.minY, Math.min(this.maxY, clientY - containerRect.top));
-        const top = Math.min(quantizeStartY(rawY, this.hourHeight()), this.maxY - this.minBoxHeight);
+        // Clamped again after snapping: unlike flooring, the hour magnet can pull the
+        // value back out of the band rawY was clamped into (a 9:30 work start, say).
+        const top = Math.max(
+            this.minY,
+            Math.min(quantizeTapY(rawY, this.hourHeight()), this.maxY - this.minBoxHeight),
+        );
         this.startY = top;
 
         const defaultHeight = (this.DEFAULT_RANGE_MS / (60 * 60 * 1000)) * this.hourHeight();
@@ -192,7 +197,7 @@ export class MobileRangeSelectionComponent implements OnDestroy {
         const touch = e.touches[0];
         const containerRect = this.containerEl.getBoundingClientRect();
         const rawY = Math.max(this.minY, Math.min(this.maxY, touch.clientY - containerRect.top));
-        const endY = quantizeEndY(rawY, this.hourHeight());
+        const endY = Math.max(this.minY, Math.min(quantizeNearestY(rawY, this.hourHeight()), this.maxY));
 
         let topY = this.startY;
         let height = endY - this.startY;

@@ -81,6 +81,30 @@ export function quantizeStartY(y: number, hourHeight: number): number {
     return Math.floor(y / step) * step;
 }
 
+/** Nearest quarter-hour: for an edge dragged by hand, which must land where the finger is. */
+export function quantizeNearestY(y: number, hourHeight: number): number {
+    const step = hourHeight / 4;
+    return Math.round(y / step) * step;
+}
+
+/** How much of an hour row still counts as aiming at the hour line. */
+export const HOUR_SNAP_RATIO = 0.18;
+
+/**
+ * What a tap means. The grid draws a rule on the hour and nothing in between, and a
+ * fingertip covers most of a quarter-hour band, so flooring made a tap aimed at 12:00
+ * report 12:15. Nearest quarter-hour, with a wider pull onto the whole hour.
+ */
+export function quantizeTapY(
+    y: number,
+    hourHeight: number,
+    tolerance = hourHeight * HOUR_SNAP_RATIO,
+): number {
+    const hourY = Math.round(y / hourHeight) * hourHeight;
+
+    return Math.abs(y - hourY) <= tolerance ? hourY : quantizeNearestY(y, hourHeight);
+}
+
 export function quantizeEndY(y: number, hourHeight: number): number {
     const step = hourHeight / 4;
     return Math.ceil(y / step) * step;

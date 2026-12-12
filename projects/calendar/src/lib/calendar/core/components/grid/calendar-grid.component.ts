@@ -34,7 +34,7 @@ import {CalendarView} from "../../entity";
 import {CdkDrag, CdkDragEnd, CdkDragMove, CdkDragStart} from "@angular/cdk/drag-drop";
 import {isSameDay} from "date-fns";
 import {CalendarLocale} from "../../../../i18n/calendar-locale";
-import {clampToRange, dateFromY, isFullDayOff, isPastDate, quantizeEndY, quantizeStartY} from "../../../../util/util";
+import {clampToRange, dateFromY, isFullDayOff, isPastDate, quantizeNearestY, quantizeStartY, quantizeTapY} from "../../../../util/util";
 import {MobileRangeSelectionComponent} from "./mobile-range-selection/mobile-range-selection.component";
 
 @Component({
@@ -533,10 +533,18 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         const elRect = el.getBoundingClientRect();
         const { dayIndex, top, start } = this.resolveDropAt(elRect.left, elRect.top);
 
-        // Glide the short distance onto the slot instead of snapping there, then drop
-        // the transform: the block is laid out from the event's own start, so leaving
-        // it would keep the block hanging wherever it was released.
-        this.settleInto(el, elRect, dayIndex, top);
+        // A drop onto the slot it came from saves nothing, so `events()` never re-emits
+        // and a settled transform would hang until the backstop fired. Hand it straight
+        // back to the layout instead.
+        if (start.getTime() === this.dragPrevStart.getTime()) {
+            ev.source.reset();
+        } else {
+            // Glide the short distance onto the slot instead of snapping there, then drop
+            // the transform: the block is laid out from the event's own start, so leaving
+            // it would keep the block hanging wherever it was released.
+            this.settleInto(el, elRect, dayIndex, top, ev.source.data);
+        }
+
         this.dragPreview.set(null);
         this.dropTarget.set(null);
 
@@ -611,8 +619,19 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
      * would re-lay the block out at its old time until the request lands, which reads
      * as the block jumping back a slot and then forward again.
      */
-    private settleInto(el: HTMLElement, from: DOMRect, dayIndex: number, top: number): void {
-        const targetLeft = this.dragColumnRect!.left + dayIndex * this.dragColumnRect!.width;
+    private settleInto(
+        el: HTMLElement,
+        from: DOMRect,
+        dayIndex: number,
+        top: number,
+        item?: PositionedEvent,
+    ): void {
+        const column = this.dragColumnRect!;
+        // Blocks sharing an hour are laid out in lanes across the column, so settling on
+        // the column's own left edge parks the block on top of its neighbour at the
+        // wrong width until the save lands.
+        const laneOffset = item && item.lanes > 1 ? (item.lane / item.lanes) * column.width : 0;
+        const targetLeft = column.left + dayIndex * column.width + laneOffset;
         const targetTop = this.dragOriginTop + top;
         const transform = getComputedStyle(el).transform;
         const current = new DOMMatrixReadOnly(transform === 'none' ? '' : transform);
@@ -743,7 +762,7 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         const maxY = this.containerRect.height - this.headerOffset;
         const rawY = Math.max(0, Math.min(maxY, e.clientY - this.containerRect.top - this.headerOffset));
 
-        this.startY = quantizeStartY(rawY, this.hourHeight());
+        this.startY = Math.max(0, Math.min(quantizeTapY(rawY, this.hourHeight()), maxY));
 
         this.selectionTop = this.startY;
         this.selectionHeight = 0;
@@ -960,7 +979,8 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         this.selectingDay = null;
         this.cdr.markForCheck();
 
-        window.clearTimeout(this.settleTimer);
+        // Deliberately not clearing settleTimer here: CDK's mouseup runs first, so a block
+        // that just settled would lose its backstop and hang if `events()` never re-emits.
         this.stopAutoScroll();
         document.removeEventListener('mousemove', this.boundMove);
         document.removeEventListener('mouseup', this.boundUp);
@@ -985,7 +1005,7 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
 
         const maxY = this.containerRect.height - this.headerOffset;
         const rawY = Math.max(0, Math.min(maxY, e.clientY - this.containerRect.top - this.headerOffset));
-        const endY = quantizeEndY(rawY, this.hourHeight());
+        const endY = Math.max(0, Math.min(quantizeNearestY(rawY, this.hourHeight()), maxY));
 
         let topY = this.startY;
         let height = endY - this.startY;
