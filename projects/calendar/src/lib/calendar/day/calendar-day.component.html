@@ -18,6 +18,7 @@
     [onRangeSelect]="onRangeSelect()"
     [onEventDrop]="handleEventDrop"
     [onEventResize]="handleEventResize"
+    [onEventDragStart]="handleEventDragStart"
     [(selectedDates)]="selectedDays"
 >
     <ng-template #dayCol let-day let-events="events">

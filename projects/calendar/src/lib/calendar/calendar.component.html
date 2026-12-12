@@ -113,6 +113,7 @@
                             [onDayHeader]="onWeekDayHeader"
                             [onEventDrop]="onEventDrop()"
                             [onEventResize]="onEventResize()"
+                            [onEventDragStart]="onEventDragStart()"
                             [(selectedDays)]="selectedDays"
                             (eventOpen)="onEventOpen($event)">
                         </app-calendar-week>
@@ -150,6 +151,7 @@
                             [onRangeSelect]="onRangeSelect"
                             [onEventDrop]="onEventDrop()"
                             [onEventResize]="onEventResize()"
+                            [onEventDragStart]="onEventDragStart()"
                             [(selectedDays)]="selectedDays"
                             (eventOpen)="onEventOpen($event)">
                         </app-calendar-day>

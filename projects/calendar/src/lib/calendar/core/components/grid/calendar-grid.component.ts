@@ -77,10 +77,10 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         }
 
         const minutes = (date: Date) => date.getHours() * 60 + date.getMinutes();
-        const top = (minutes(range.start) / 60 - this.startHour()) * this.hourHeight();
+        const top = (minutes(range.start) / 60 - this.startHour()) * this.hourPx();
         const height = Math.max(
-            (minutes(range.end) - minutes(range.start)) / 60 * this.hourHeight(),
-            this.hourHeight() / 4,
+            (minutes(range.end) - minutes(range.start)) / 60 * this.hourPx(),
+            this.hourPx() / 4,
         );
 
         return { day: range.start, top, height };
@@ -92,6 +92,20 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
     onEventDrop = input<
         (event: CalendarEvent, oldStart: Date, newStart: Date) => void
     >(() => {});
+    /** The press has become a drag. The host can confirm it — a haptic tick, say. */
+    onEventDragStart = input<(event: CalendarEvent) => void>(() => {});
+
+    /** Pinch zoom on the time axis. 1 is the layout's own hour height. */
+    readonly zoomScale = signal(1);
+    /** True while two fingers are down, so every other gesture stands aside. */
+    readonly pinching = signal(false);
+    private static readonly ZOOM_MIN = 0.65;
+    private static readonly ZOOM_MAX = 2.5;
+    /**
+     * The hour height everything is measured against. Blocks stop being legible below
+     * roughly 18px a quarter, which is what the lower bound protects.
+     */
+    readonly hourPx = computed(() => Math.round(this.hourHeight() * this.zoomScale()));
     /** Dragging a block's bottom edge: same start, a length the master chose. */
     onEventResize = input<
         (event: CalendarEvent, oldEnd: Date, newEnd: Date) => void
@@ -290,7 +304,7 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
             return {
                 hour: Math.floor(minute / 60),
                 label: `${Math.floor(minute / 60)}:${String(minute % 60).padStart(2, '0')}`,
-                height: this.hourHeight(),
+                height: this.hourPx(),
             };
         });
     });
@@ -338,6 +352,12 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
     }
 
     onEventDragStarted(ev: CdkDragStart) {
+        if (this.pinching()) {
+            ev.source.reset();
+            return;
+        }
+
+        this.onEventDragStart()(ev.source.data.event as CalendarEvent);
         this.isDragging = true;
         this.isSelecting = false;
         this.pendingDrag = ev.source;
@@ -528,9 +548,9 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         // past the last hour would place it higher than the time it reports.
         const maxY = Math.max(
             0,
-            (this.endHour() - this.startHour()) * this.hourHeight() - this.dragHeight,
+            (this.endHour() - this.startHour()) * this.hourPx() - this.dragHeight,
         );
-        const top = quantizeStartY(Math.max(0, Math.min(maxY, relY)), this.hourHeight());
+        const top = quantizeStartY(Math.max(0, Math.min(maxY, relY)), this.hourPx());
 
         const dayIndex = Math.min(
             Math.max(Math.floor(relX / origin.width), 0),
@@ -540,7 +560,7 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         return {
             dayIndex,
             top,
-            start: dateFromY(this.dates()[dayIndex], top, this.startHour(), this.endHour(), this.hourHeight()),
+            start: dateFromY(this.dates()[dayIndex], top, this.startHour(), this.endHour(), this.hourPx()),
         };
     }
 
@@ -743,8 +763,8 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
             const s = e.getStart();
             const key = s.toDateString();
             const eDate = e.getEnd();
-            const top = ((s.getHours() * 60 + s.getMinutes()) / 60 - this.startHour()) * this.hourHeight();
-            const height = ((eDate.getTime() - s.getTime()) / (1000 * 60 * 60)) * this.hourHeight();
+            const top = ((s.getHours() * 60 + s.getMinutes()) / 60 - this.startHour()) * this.hourPx();
+            const height = ((eDate.getTime() - s.getTime()) / (1000 * 60 * 60)) * this.hourPx();
             if (!map.has(key)) map.set(key, []);
             map.get(key)!.push({ event: e, top, height, lane: 0, lanes: 1 });
         }
@@ -820,7 +840,7 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         const minutesSinceStart =
             now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60 - this.startHour() * 60;
 
-        this.nowLineTop = (minutesSinceStart / 60) * this.hourHeight() + 20;
+        this.nowLineTop = (minutesSinceStart / 60) * this.hourPx() + 20;
     }
 
     onSelectionStart(e: MouseEvent, day: Date) {
@@ -835,11 +855,11 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         const maxY = this.containerRect.height - this.headerOffset;
         const rawY = Math.max(0, Math.min(maxY, e.clientY - this.containerRect.top - this.headerOffset));
 
-        this.startY = Math.max(0, Math.min(quantizeTapY(rawY, this.hourHeight()), maxY));
+        this.startY = Math.max(0, Math.min(quantizeTapY(rawY, this.hourPx()), maxY));
 
         this.selectionTop = this.startY;
         this.selectionHeight = 0;
-        this.selectionStart = dateFromY(day, this.startY, this.startHour(), this.endHour(), this.hourHeight());
+        this.selectionStart = dateFromY(day, this.startY, this.startHour(), this.endHour(), this.hourPx());
 
         this.moved = false;
         this.isSelecting = true;
@@ -870,7 +890,7 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         e.preventDefault();
         e.stopPropagation();
 
-        const hourHeight = this.hourHeight();
+        const hourHeight = this.hourPx();
         const start = event.getStart();
         // Laid out the same way the template lays the block out, so the preview starts at
         // exactly the height already on screen. Reading it off the DOM instead would mix
@@ -914,7 +934,7 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         e.preventDefault();
         resize.moved = true;
 
-        const hourHeight = this.hourHeight();
+        const hourHeight = this.hourPx();
         const minHeight = (CalendarGridComponent.MIN_DURATION_MINUTES / 60) * hourHeight;
         const maxBottom = (this.endHour() - this.startHour()) * hourHeight;
         // Nearest quarter rather than the one above: `quantizeEndY` rounds a selection up
@@ -1012,7 +1032,7 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
 
         const { el, event } = pending;
         const laidOut =
-            ((event.getEnd().getTime() - event.getStart().getTime()) / 3_600_000) * this.hourHeight();
+            ((event.getEnd().getTime() - event.getStart().getTime()) / 3_600_000) * this.hourPx();
         const block = (el.querySelector('.event-block') as HTMLElement | null) ?? el;
         block.style.setProperty('height', `${laidOut}px`);
 
@@ -1039,12 +1059,21 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
     private onDocumentUp(e: MouseEvent) {
         if (this.isSelecting && this.selectingDay) {
             if (this.moved) {
+                // Clamped to the grid, not to working hours. Week view only knows one
+                // pair of hours for all seven columns anyway, but the real point is that
+                // a master books outside their own hours often enough — the app offers
+                // "all slots" and conflict-override for exactly that — and silently
+                // dragging their click forward to the first working hour hides it.
                 const [start, end] = clampToRange(
-                    this.selectingDay, this.selectionStart, this.selectionEnd, this.selectableStartHour(), this.selectableEndHour()
+                    this.selectingDay, this.selectionStart, this.selectionEnd, this.startHour(), this.endHour()
                 );
-                this.onRangeSelect()(start, end);
+                // Deferred past this pointer sequence: a host that answers by opening a
+                // light-dismissing popover would otherwise have it closed by the very
+                // pointerup that selected the range. The touch path is already async.
+                this.announceRange(start, end);
             } else if(!this.isDragging) {
-                this.gridClick(e, this.selectingDay);
+                const day = this.selectingDay;
+                window.setTimeout(() => this.gridClick(e, day), 0);
             }
         }
 
@@ -1059,10 +1088,18 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         document.removeEventListener('mouseup', this.boundUp);
     }
 
+    /** @see onDocumentUp for why this cannot run inside the pointerup. */
+    private announceRange(start: Date, end: Date): void {
+        window.setTimeout(() => this.onRangeSelect()(start, end), 0);
+    }
+
     gridClick(e: MouseEvent, day: Date) {
         const y = e.clientY - this.containerRect.top - this.headerOffset;
-        const hoursFrac = this.startHour() + y / this.hourHeight();
-        if (hoursFrac < this.selectableStartHour() || hoursFrac > this.selectableEndHour()) return;
+        const hoursFrac = this.startHour() + y / this.hourPx();
+
+        if (hoursFrac < this.startHour() || hoursFrac > this.endHour()) {
+            return;
+        }
 
         const date = new Date(day);
         date.setHours(
@@ -1078,7 +1115,7 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
 
         const maxY = this.containerRect.height - this.headerOffset;
         const rawY = Math.max(0, Math.min(maxY, e.clientY - this.containerRect.top - this.headerOffset));
-        const endY = Math.max(0, Math.min(quantizeNearestY(rawY, this.hourHeight()), maxY));
+        const endY = Math.max(0, Math.min(quantizeNearestY(rawY, this.hourPx()), maxY));
 
         let topY = this.startY;
         let height = endY - this.startY;
@@ -1090,8 +1127,8 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         this.selectionTop = topY;
         this.selectionHeight = height;
 
-        this.selectionStart = dateFromY(this.selectingDay!, topY, this.startHour(), this.endHour(), this.hourHeight());
-        this.selectionEnd = dateFromY(this.selectingDay!, topY + height, this.startHour(), this.endHour(), this.hourHeight());
+        this.selectionStart = dateFromY(this.selectingDay!, topY, this.startHour(), this.endHour(), this.hourPx());
+        this.selectionEnd = dateFromY(this.selectingDay!, topY + height, this.startHour(), this.endHour(), this.hourPx());
         this.cdr.markForCheck();
     }
 
@@ -1134,7 +1171,117 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         return todayVisible && nowH >= start && nowH <= end;
     }
 
+    /** Two-finger pinch on the time axis. Capture phase, so it can stand the rest down. */
+    private readonly boundPinchStart = (e: TouchEvent) => this.onPinchStart(e);
+    private readonly boundPinchMove = (e: TouchEvent) => this.onPinchMove(e);
+    private readonly boundPinchEnd = (e: TouchEvent) => this.onPinchEnd(e);
+    private readonly boundGestureBlock = (e: Event) => {
+        // iOS WKWebView ignores user-scalable=no; without this the page zooms instead.
+        if (this.pinching()) {
+            e.preventDefault();
+        }
+    };
+    private pinchStartSpread = 0;
+    private pinchStartScale = 1;
+    private pinchAnchorMinute = 0;
+    private pinchAnchorOffset = 0;
+
+    private pinchSpread(touches: TouchList): number {
+        const [a, b] = [touches[0], touches[1]];
+
+        return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    }
+
+    private onPinchStart(event: TouchEvent): void {
+        if (event.touches.length !== 2) {
+            return;
+        }
+
+        const container = this.containerRef.nativeElement;
+        this.pinchStartSpread = this.pinchSpread(event.touches);
+        this.pinchStartScale = this.zoomScale();
+
+        // Keep the minute under the pinch where it is, or the grid lurches away.
+        const rect = container.getBoundingClientRect();
+        const midY = (event.touches[0].clientY + event.touches[1].clientY) / 2;
+        this.pinchAnchorOffset = midY - rect.top;
+        this.pinchAnchorMinute =
+            ((container.scrollTop + this.pinchAnchorOffset) / this.hourPx()) * 60;
+
+        this.pinching.set(true);
+        // Everything else measured its geometry against the old hour height.
+        this.cancelMobileSelections();
+        this.stopAutoScroll();
+        this.pendingDrag?.reset();
+        this.isDragging = false;
+        this.isSelecting = false;
+
+        // The month peek and the week swipe listen on ancestors in the bubble phase.
+        event.stopPropagation();
+    }
+
+    private onPinchMove(event: TouchEvent): void {
+        if (!this.pinching()) {
+            return;
+        }
+
+        if (event.touches.length < 2) {
+            this.onPinchEnd(event);
+            return;
+        }
+
+        event.stopPropagation();
+
+        if (event.cancelable) {
+            event.preventDefault();
+        }
+
+        const spread = this.pinchSpread(event.touches);
+
+        if (this.pinchStartSpread <= 0) {
+            return;
+        }
+
+        const next = Math.min(
+            CalendarGridComponent.ZOOM_MAX,
+            Math.max(
+                CalendarGridComponent.ZOOM_MIN,
+                this.pinchStartScale * (spread / this.pinchStartSpread),
+            ),
+        );
+
+        if (next === this.zoomScale()) {
+            return;
+        }
+
+        this.zoomScale.set(next);
+        this.cdr.detectChanges();
+
+        // Same frame as the resize, or the anchored minute visibly jumps.
+        const container = this.containerRef.nativeElement;
+        container.scrollTop =
+            (this.pinchAnchorMinute / 60) * this.hourPx() - this.pinchAnchorOffset;
+    }
+
+    private onPinchEnd(event: TouchEvent): void {
+        if (!this.pinching() || event.touches.length >= 2) {
+            return;
+        }
+
+        this.pinching.set(false);
+        this.pinchStartSpread = 0;
+        this.updateNowLine();
+        this.cdr.markForCheck();
+    }
+
     ngAfterViewInit() {
+        const container = this.containerRef.nativeElement;
+        container.addEventListener('touchstart', this.boundPinchStart, { capture: true, passive: true });
+        container.addEventListener('touchmove', this.boundPinchMove, { capture: true, passive: false });
+        container.addEventListener('touchend', this.boundPinchEnd, { capture: true, passive: true });
+        container.addEventListener('touchcancel', this.boundPinchEnd, { capture: true, passive: true });
+        container.addEventListener('gesturestart', this.boundGestureBlock, { passive: false });
+
         setTimeout(() => {
             this.updateNowLine();
             this.cdr.detectChanges();
@@ -1144,6 +1291,13 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
     }
 
     ngOnDestroy() {
+        const container = this.containerRef.nativeElement;
+        container.removeEventListener('touchstart', this.boundPinchStart, { capture: true });
+        container.removeEventListener('touchmove', this.boundPinchMove, { capture: true });
+        container.removeEventListener('touchend', this.boundPinchEnd, { capture: true });
+        container.removeEventListener('touchcancel', this.boundPinchEnd, { capture: true });
+        container.removeEventListener('gesturestart', this.boundGestureBlock);
+
         this.timerLine?.unsubscribe();
         document.removeEventListener('mousemove', this.boundMove);
         document.removeEventListener('mouseup', this.boundUp);

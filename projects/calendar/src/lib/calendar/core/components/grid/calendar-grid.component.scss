@@ -467,3 +467,19 @@
         -webkit-overflow-scrolling: touch;
     }
 }
+:host-context(app-calendar.calendar--fill) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+
+    // The package only makes the *week* grid a scroller (overflow-x). Day view needs
+    // one too, or the bounded height just clips the hours away — and an ancestor with
+    // overflow:hidden ends up scrolled programmatically with no way to scroll back.
+    .calendar-grid {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+}

@@ -407,3 +407,24 @@ html {
         flex: 0 0 auto;
     }
 }
+// This component renders with ViewEncapsulation.None, so `:host` matches nothing here —
+// the opt-in has to be written against the element itself.
+app-calendar.calendar--fill {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+
+    .calendar,
+    .calendar .base-box,
+    .calendar .calendar-views {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-height: 0;
+    }
+
+    .calendar .calendar-controls {
+        flex: 0 0 auto;
+    }
+}

@@ -61,13 +61,21 @@ export class MobileRangeSelectionComponent implements OnDestroy {
         return this.hourHeight() / 4;
     }
 
-    /** Vertical bounds (px) of the real working hours inside the grid. */
+    /**
+     * Vertical bounds (px) of the grid, not of the working hours.
+     *
+     * These clamp where a tap may land, so pinning them to the working day meant every
+     * tap before the first working hour collapsed onto it — tap 01:00, 05:00 or 08:00 on
+     * a 09:00 start and all three reported 09:00. A master books outside their own hours
+     * often enough that the app offers "all slots" and a conflict override for it; the
+     * working band is already shaded, which is the right way to say "this is unusual".
+     */
     private get minY(): number {
-        return ((this.selectableStartHour() ?? this.startHour()) - this.startHour()) * this.hourHeight();
+        return 0;
     }
 
     private get maxY(): number {
-        return ((this.selectableEndHour() ?? this.endHour()) - this.startHour()) * this.hourHeight();
+        return (this.endHour() - this.startHour()) * this.hourHeight();
     }
 
     private readonly boundBoxTouchMove = this.onBoxTouchMove.bind(this);
@@ -88,6 +96,12 @@ export class MobileRangeSelectionComponent implements OnDestroy {
     }
 
     onCellTouchStart(e: TouchEvent): void {
+        // A second finger means a pinch, not a slot tap.
+        if (e.touches.length > 1) {
+            this.touchOnEmptySlot = false;
+            return;
+        }
+
         if (this.isDragging()) {
             return;
         }
@@ -230,12 +244,15 @@ export class MobileRangeSelectionComponent implements OnDestroy {
     }
 
     confirmMobileSelection(): void {
+        // Grid bounds, not working hours — see minY. The box the master dragged is what
+        // gets confirmed; clamping it here would move the slot out from under them at
+        // the last moment.
         const [start, end] = clampToRange(
             this.day(),
             this.selectionStart,
             this.selectionEnd,
-            this.selectableStartHour() ?? this.startHour(),
-            this.selectableEndHour() ?? this.endHour(),
+            this.startHour(),
+            this.endHour(),
         );
         this.rangeSelected.emit({start, end});
 

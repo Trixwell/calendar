@@ -90,6 +90,11 @@ export class CalendarWeekComponent {
     onSlotClick = input<(date: Date) => void>(() => {});
     onEventDrop = input<(task: MasterTask, oldStart: Date, newStart: Date) => void>(() => {});
     onEventResize = input<(task: MasterTask, oldEnd: Date, newEnd: Date) => void>(() => {});
+    onEventDragStart = input<(task: MasterTask) => void>(() => {});
+
+    handleEventDragStart = (event: CalendarEvent): void => {
+        this.onEventDragStart()(event as MasterTask);
+    };
 
     handleEventResize = (event: CalendarEvent, oldEnd: Date, newEnd: Date): void => {
         this.onEventResize()(event as MasterTask, oldEnd, newEnd);
@@ -103,7 +108,8 @@ export class CalendarWeekComponent {
 
         return scheduleBlocksFor(
             this.user().getDayHours(day), day, this.startHourOf() * 60, workEnd, gridEnd,
-            this.hourHeightPx(), this.taskList(), format(day, 'yyyy-MM-dd') in this.user().dayHoursOverrides(),
+            this.calendarGrid?.hourPx() ?? this.hourHeightPx(),
+            this.taskList(), format(day, 'yyyy-MM-dd') in this.user().dayHoursOverrides(),
         );
     }
 

@@ -131,6 +131,18 @@
     }
 }
 
+:host-context(app-calendar.calendar--fill) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+
+    // Records summary stays put; only the grid below it scrolls.
+    app-records-summary {
+        flex: 0 0 auto;
+    }
+}
+
 // Marks the slot an action popover is acting on, so the time in the card is also
 // visible on the grid itself.
 .slot-highlight {

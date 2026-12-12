@@ -34,6 +34,7 @@ import {shiftMonthRange} from "../util/util";
 import {CalendarLocale} from "../i18n/calendar-locale";
 
 @Component({
+    host: { '[class.calendar--fill]': 'fillHeight()' },
     selector: 'app-calendar',
     imports: [
         FormsModule,
@@ -178,6 +179,16 @@ export class CalendarComponent implements OnInit{
     /** Drag-drop reschedule from the week grid; MasterTask, its previous start, and the snapped new start. */
     onEventDrop = input<(task: MasterTask, oldStart: Date, newStart: Date) => void>(() => {});
     onEventResize = input<(task: MasterTask, oldEnd: Date, newEnd: Date) => void>(() => {});
+    /** Fires when a press becomes a drag, before anything has moved. */
+    onEventDragStart = input<(task: MasterTask) => void>(() => {});
+
+    /**
+     * Bound the calendar to its parent's height and hand the vertical scroll to the grid,
+     * so the toolbar, the date bar and the day header stay pinned above it. Phones do this
+     * unconditionally; anything wider has to ask, because a page that scrolls the whole
+     * calendar is the right behaviour for an embedded one.
+     */
+    fillHeight = input(false);
 
     onRangeSelect = (start: Date, end: Date) => {
         this.rangeSelected.emit({start, end});
