@@ -133,18 +133,27 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
     /** Height of the block being dragged, so it cannot be snapped past the last hour. */
     private dragHeight = 0;
     private settleTimer = 0;
-    /** Scroll container the grid sits in, so a drag can reach hours that are off-screen. */
+    /** Scroll containers the grid sits in, so a drag can reach hours and days off-screen. */
     private dragScroller: HTMLElement | null = null;
-    private dragScrollStart = 0;
+    private dragScrollerX: HTMLElement | null = null;
+    private dragScrollStart = { top: 0, left: 0 };
+    /**
+     * Sideways scroll ceiling, measured before the drag. The dragged block is transformed
+     * out of its column, which inflates the scroller's own scrollWidth as it travels, so
+     * reading the limit live lets auto-scroll run off the end of the week and snap back.
+     */
+    private dragScrollMaxLeft = 0;
     private autoScrollFrame = 0;
-    private autoScrollStep = 0;
+    private autoScrollStep = { x: 0, y: 0 };
     /** Pointer travel CDK has applied, and the extra offset auto-scrolling owes the block. */
     private dragDistance = { x: 0, y: 0 };
-    private scrollCompensation = 0;
+    private scrollCompensation = { x: 0, y: 0 };
 
     /** Distance from a scrollport edge that starts auto-scrolling, and its top speed. */
     private static readonly EDGE_ZONE_PX = 64;
     private static readonly EDGE_SPEED_PX = 18;
+    /** Sideways travel is shorter than a day's worth of hours, but not by enough to crawl. */
+    private static readonly EDGE_SPEED_X_PX = 14;
     private focusedRangeKey: string | null = null;
     private focusedHour: number | null = null;
     private todayScrolledKey: string | null = null;
@@ -350,10 +359,17 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         this.dragOriginTop = blockRect.top - (item?.top ?? 0);
         this.dragHeight = blockRect.height;
 
-        this.dragScroller = this.findScrollParent(this.containerRef.nativeElement);
-        this.dragScrollStart = this.dragScroller?.scrollTop ?? 0;
+        this.dragScroller = this.findScrollParent(this.containerRef.nativeElement, 'y');
+        this.dragScrollerX = this.findScrollParent(this.containerRef.nativeElement, 'x');
+        this.dragScrollStart = {
+            top: this.dragScroller?.scrollTop ?? 0,
+            left: this.dragScrollerX?.scrollLeft ?? 0,
+        };
+        this.dragScrollMaxLeft = this.dragScrollerX
+            ? Math.max(0, this.dragScrollerX.scrollWidth - this.dragScrollerX.clientWidth)
+            : 0;
         this.dragDistance = { x: 0, y: 0 };
-        this.scrollCompensation = 0;
+        this.scrollCompensation = { x: 0, y: 0 };
     }
 
     /**
@@ -361,7 +377,7 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
      * into a host whose scroller lives in its shadow root, which a plain parentNode walk
      * never reaches.
      */
-    private findScrollParent(el: HTMLElement): HTMLElement | null {
+    private findScrollParent(el: HTMLElement, axis: 'x' | 'y'): HTMLElement | null {
         // Start at the element itself: on phones the grid is its own scroll container,
         // so skipping straight to the parent finds nothing and edge-scroll never runs.
         let node: Node | null = el;
@@ -373,8 +389,13 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
             }
 
             if (node instanceof HTMLElement) {
-                const overflow = getComputedStyle(node).overflowY;
-                if (/auto|scroll/.test(overflow) && node.scrollHeight > node.clientHeight) {
+                const style = getComputedStyle(node);
+                const overflow = axis === 'y' ? style.overflowY : style.overflowX;
+                const scrolls = axis === 'y'
+                    ? node.scrollHeight > node.clientHeight
+                    : node.scrollWidth > node.clientWidth;
+
+                if (/auto|scroll/.test(overflow) && scrolls) {
                     return node;
                 }
             }
@@ -385,29 +406,50 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         return null;
     }
 
-    /** Scrolls while the pointer rests near a scrollport edge, keeping the block under it. */
-    private updateAutoScroll(pointerY: number): void {
-        const scroller = this.dragScroller;
-
-        if (!scroller) {
-            return;
-        }
-
-        const rect = scroller.getBoundingClientRect();
+    /** Speed to scroll at when the pointer sits within the edge zone, zero outside it. */
+    private edgeStep(near: number, far: number, speed: number): number {
         const zone = CalendarGridComponent.EDGE_ZONE_PX;
-        const speed = CalendarGridComponent.EDGE_SPEED_PX;
-        const fromTop = pointerY - rect.top;
-        const fromBottom = rect.bottom - pointerY;
 
-        if (fromTop < zone) {
-            this.autoScrollStep = -speed * Math.min(1, (zone - fromTop) / zone);
-        } else if (fromBottom < zone) {
-            this.autoScrollStep = speed * Math.min(1, (zone - fromBottom) / zone);
-        } else {
-            this.autoScrollStep = 0;
+        if (near < zone) {
+            return -speed * Math.min(1, (zone - near) / zone);
         }
 
-        if (this.autoScrollStep === 0) {
+        if (far < zone) {
+            return speed * Math.min(1, (zone - far) / zone);
+        }
+
+        return 0;
+    }
+
+    /** Scrolls while the pointer rests near a scrollport edge, keeping the block under it. */
+    private updateAutoScroll(pointerX: number, pointerY: number): void {
+        const scrollerY = this.dragScroller;
+        const scrollerX = this.dragScrollerX;
+
+        if (scrollerY) {
+            const rect = scrollerY.getBoundingClientRect();
+            this.autoScrollStep.y = this.edgeStep(
+                pointerY - rect.top,
+                rect.bottom - pointerY,
+                CalendarGridComponent.EDGE_SPEED_PX,
+            );
+        } else {
+            this.autoScrollStep.y = 0;
+        }
+
+        // Only week view overflows sideways; in day view there is nowhere to go.
+        if (scrollerX && this.dragScrollMaxLeft > 0) {
+            const rect = scrollerX.getBoundingClientRect();
+            this.autoScrollStep.x = this.edgeStep(
+                pointerX - rect.left,
+                rect.right - pointerX,
+                CalendarGridComponent.EDGE_SPEED_X_PX,
+            );
+        } else {
+            this.autoScrollStep.x = 0;
+        }
+
+        if (this.autoScrollStep.x === 0 && this.autoScrollStep.y === 0) {
             this.stopAutoScroll();
             return;
         }
@@ -419,21 +461,39 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
 
     private stepAutoScroll(): void {
         this.autoScrollFrame = 0;
-        const scroller = this.dragScroller;
         const drag = this.pendingDrag;
+        const idle = this.autoScrollStep.x === 0 && this.autoScrollStep.y === 0;
 
-        if (!scroller || !drag || !this.isDragging || this.autoScrollStep === 0) {
+        if (!drag || !this.isDragging || idle) {
             return;
         }
 
-        const before = scroller.scrollTop;
-        scroller.scrollTop = before + this.autoScrollStep;
-        const moved = scroller.scrollTop - before;
+        let moved = false;
 
-        if (moved !== 0) {
+        // Measured rather than assumed: at either extreme the scroller clamps, and
+        // compensating for a scroll that never happened would shear the block away.
+        if (this.dragScroller && this.autoScrollStep.y !== 0) {
+            const before = this.dragScroller.scrollTop;
+            this.dragScroller.scrollTop = before + this.autoScrollStep.y;
+            const delta = this.dragScroller.scrollTop - before;
+            this.scrollCompensation.y += delta;
+            moved ||= delta !== 0;
+        }
+
+        if (this.dragScrollerX && this.autoScrollStep.x !== 0) {
+            const before = this.dragScrollerX.scrollLeft;
+            this.dragScrollerX.scrollLeft = Math.max(
+                0,
+                Math.min(this.dragScrollMaxLeft, before + this.autoScrollStep.x),
+            );
+            const delta = this.dragScrollerX.scrollLeft - before;
+            this.scrollCompensation.x += delta;
+            moved ||= delta !== 0;
+        }
+
+        if (moved) {
             // Content slid under the cursor; offset the block by as much so it stays
             // where the pointer is instead of drifting away with the grid.
-            this.scrollCompensation += moved;
             this.applyDragTransform(drag);
             this.refreshDragPreview(drag);
         }
@@ -442,7 +502,7 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
     }
 
     private stopAutoScroll(): void {
-        this.autoScrollStep = 0;
+        this.autoScrollStep = { x: 0, y: 0 };
 
         if (this.autoScrollFrame) {
             cancelAnimationFrame(this.autoScrollFrame);
@@ -457,10 +517,12 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
      */
     private resolveDropAt(elLeft: number, elTop: number): { dayIndex: number; top: number; start: Date } {
         const origin = this.dragColumnRect!;
-        // The origin was captured in page coords; auto-scrolling moves the grid under it.
-        const scrolled = (this.dragScroller?.scrollTop ?? 0) - this.dragScrollStart;
-        const relY = elTop - (this.dragOriginTop - scrolled);
-        const relX = elLeft - origin.left;
+        // Both origins were captured in page coords; auto-scrolling moves the grid under
+        // them. Without the sideways half, every column scrolled past shifts the drop by
+        // a whole day.
+        const { x: scrolledX, y: scrolledY } = this.scrolledSinceDragStart();
+        const relY = elTop - (this.dragOriginTop - scrolledY);
+        const relX = elLeft - (origin.left - scrolledX);
 
         // Leave room for the block itself: CDK clamps it to the grid body, so a target
         // past the last hour would place it higher than the time it reports.
@@ -482,6 +544,14 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         };
     }
 
+    /** How far the grid has scrolled under the drag, per axis. */
+    private scrolledSinceDragStart(): { x: number; y: number } {
+        return {
+            x: (this.dragScrollerX?.scrollLeft ?? 0) - this.dragScrollStart.left,
+            y: (this.dragScroller?.scrollTop ?? 0) - this.dragScrollStart.top,
+        };
+    }
+
     /**
      * The block itself follows the pointer so dragging stays smooth; only the time it
      * reports and the target outline quantise to the 15-minute step.
@@ -494,7 +564,7 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         this.dragDistance = { x: ev.distance.x, y: ev.distance.y };
         this.applyDragTransform(ev.source);
         this.refreshDragPreview(ev.source);
-        this.updateAutoScroll(ev.pointerPosition.y);
+        this.updateAutoScroll(ev.pointerPosition.x, ev.pointerPosition.y);
     }
 
     /**
@@ -502,12 +572,14 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
      * discard what auto-scrolling has scrolled past. Re-apply both together.
      */
     private applyDragTransform(drag: CdkDrag): void {
-        if (this.scrollCompensation === 0) {
+        const { x, y } = this.scrollCompensation;
+
+        if (x === 0 && y === 0) {
             return;
         }
 
         drag.element.nativeElement.style.transform =
-            `translate3d(${this.dragDistance.x}px, ${this.dragDistance.y + this.scrollCompensation}px, 0)`;
+            `translate3d(${this.dragDistance.x + x}px, ${this.dragDistance.y + y}px, 0)`;
     }
 
     /** Recomputes the reported time and target outline from where the block currently sits. */
@@ -631,8 +703,9 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         // the column's own left edge parks the block on top of its neighbour at the
         // wrong width until the save lands.
         const laneOffset = item && item.lanes > 1 ? (item.lane / item.lanes) * column.width : 0;
-        const targetLeft = column.left + dayIndex * column.width + laneOffset;
-        const targetTop = this.dragOriginTop + top;
+        const { x: scrolledX, y: scrolledY } = this.scrolledSinceDragStart();
+        const targetLeft = column.left - scrolledX + dayIndex * column.width + laneOffset;
+        const targetTop = this.dragOriginTop - scrolledY + top;
         const transform = getComputedStyle(el).transform;
         const current = new DOMMatrixReadOnly(transform === 'none' ? '' : transform);
 
