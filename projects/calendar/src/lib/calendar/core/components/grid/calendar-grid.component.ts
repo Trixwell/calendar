@@ -1237,19 +1237,52 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
      * constant, because it depends on the device's height and on the hour range the
      * master's schedule asked for. Day has no range at all: it is the top rung.
      */
-    private zoomBoundsFor(scroller: HTMLElement | null): { min: number; max: number } {
+    private zoomBoundsFor(): { min: number; max: number } {
         if (this.mode() !== CalendarView.WEEK) {
             return { min: 1, max: 1 };
         }
 
         const span = (this.endHour() - this.startHour()) * this.hourHeight();
-        const viewport = scroller?.clientHeight ?? 0;
+        const viewport = this.scrollportHeight();
         const fit = span > 0 && viewport > 0 ? viewport / span : 1;
 
         return {
             min: Math.min(1, Math.max(CalendarGridComponent.ZOOM_FLOOR, fit)),
             max: 1,
         };
+    }
+
+    /**
+     * Height of the box the grid scrolls inside.
+     *
+     * Not findScrollParent(), which answers a different question: it requires the
+     * ancestor to be overflowing *right now*, because edge-scrolling has nothing to do
+     * otherwise. Measuring needs the box whether or not it currently overflows -- at the
+     * bottom of the week's range the day fits exactly, and a lookup that returned null
+     * there would collapse the bounds and strand the gesture at the floor.
+     */
+    private scrollportHeight(): number {
+        let node: Node | null = this.containerRef.nativeElement;
+
+        while (node) {
+            if (node instanceof ShadowRoot) {
+                node = node.host;
+                continue;
+            }
+
+            if (node instanceof HTMLElement) {
+                const overflow = getComputedStyle(node).overflowY;
+
+                if (/auto|scroll/.test(overflow) && node.clientHeight > 0) {
+                    return node.clientHeight;
+                }
+            }
+
+            node = (node as Element).assignedSlot ?? node.parentNode;
+        }
+
+        // Nothing between the grid and the viewport scrolls; the window is the box.
+        return this.containerRef.nativeElement.clientHeight || window.innerHeight;
     }
 
     /** Steps the view and ends the gesture; the grid it was scaling is about to go. */
@@ -1292,7 +1325,7 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         this.pinchAnchorMinute =
             ((container.scrollTop + this.pinchAnchorOffset) / this.hourPx()) * 60;
 
-        this.pinchBounds = this.zoomBoundsFor(this.findScrollParent(container, 'y'));
+        this.pinchBounds = this.zoomBoundsFor();
         this.ladderStepped = false;
 
         this.pinching.set(true);
