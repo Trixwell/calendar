@@ -4,6 +4,7 @@ import {
     ContentChild, effect,
     ElementRef, HostListener, inject, input, model, OnDestroy,
     OnInit,
+    output,
     QueryList,
     signal,
     TemplateRef,
@@ -99,11 +100,28 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
     readonly zoomScale = signal(1);
     /** True while two fingers are down, so every other gesture stands aside. */
     readonly pinching = signal(false);
-    private static readonly ZOOM_MIN = 0.65;
-    private static readonly ZOOM_MAX = 2.5;
     /**
-     * The hour height everything is measured against. Blocks stop being legible below
-     * roughly 18px a quarter, which is what the lower bound protects.
+     * Pinching past the end of a view's own range steps to the next one: day is the
+     * top of the ladder, month the bottom, and the week in between is the only view
+     * with room to scale inside itself.
+     *
+     * Emitted rather than acted on, because the grid does not own the view -- the
+     * calendar does, and it has to go through setView() so the stored preference and
+     * the view dropdown stay in step with the gesture.
+     */
+    readonly viewZoom = output<'in' | 'out'>();
+    /** How far past a bound the pinch must go to step. Deliberate, not a twitch. */
+    private static readonly LADDER_IN = 1.25;
+    private static readonly LADDER_OUT = 0.8;
+    /** A floor low enough to be unreachable in practice; the fitted week is the real one. */
+    private static readonly ZOOM_FLOOR = 0.1;
+    /**
+     * The hour height everything is measured against.
+     *
+     * Zoom lives in week view alone. Day is where an hour is already as tall as the
+     * layout makes it, so there is nothing above it to scale into; month has no hours
+     * at all. Scaling the week down stops where the whole day fits the scrollport --
+     * past that there is nothing left to reveal, which is exactly where month begins.
      */
     readonly hourPx = computed(() => Math.round(this.hourHeight() * this.zoomScale()));
     /** Dragging a block's bottom edge: same start, a length the master chose. */
@@ -488,23 +506,41 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
             return;
         }
 
+        this.scrollUnderDrag(this.autoScrollStep.x, this.autoScrollStep.y);
+        this.autoScrollFrame = requestAnimationFrame(() => this.stepAutoScroll());
+    }
+
+    /**
+     * Scrolls the grid while a block is held, keeping the block under the finger.
+     *
+     * Shared by the two ways the grid moves during a drag -- the edge timer, and the
+     * second finger. Both owe the block the same debt: the content slid, so the block
+     * has to be offset by as much or it drifts away with the grid.
+     */
+    private scrollUnderDrag(dx: number, dy: number): boolean {
+        const drag = this.pendingDrag;
+
+        if (!drag || !this.isDragging) {
+            return false;
+        }
+
         let moved = false;
 
         // Measured rather than assumed: at either extreme the scroller clamps, and
         // compensating for a scroll that never happened would shear the block away.
-        if (this.dragScroller && this.autoScrollStep.y !== 0) {
+        if (this.dragScroller && dy !== 0) {
             const before = this.dragScroller.scrollTop;
-            this.dragScroller.scrollTop = before + this.autoScrollStep.y;
+            this.dragScroller.scrollTop = before + dy;
             const delta = this.dragScroller.scrollTop - before;
             this.scrollCompensation.y += delta;
             moved ||= delta !== 0;
         }
 
-        if (this.dragScrollerX && this.autoScrollStep.x !== 0) {
+        if (this.dragScrollerX && dx !== 0) {
             const before = this.dragScrollerX.scrollLeft;
             this.dragScrollerX.scrollLeft = Math.max(
                 0,
-                Math.min(this.dragScrollMaxLeft, before + this.autoScrollStep.x),
+                Math.min(this.dragScrollMaxLeft, before + dx),
             );
             const delta = this.dragScrollerX.scrollLeft - before;
             this.scrollCompensation.x += delta;
@@ -512,13 +548,11 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         }
 
         if (moved) {
-            // Content slid under the cursor; offset the block by as much so it stays
-            // where the pointer is instead of drifting away with the grid.
             this.applyDragTransform(drag);
             this.refreshDragPreview(drag);
         }
 
-        this.autoScrollFrame = requestAnimationFrame(() => this.stepAutoScroll());
+        return moved;
     }
 
     private stopAutoScroll(): void {
@@ -645,6 +679,8 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         this.swallowClickOn(ev.source.element.nativeElement);
 
         this.isDragging = false;
+        // Dropping with the second finger still down: the next one to land is a pinch.
+        this.dragPanTouchId = -1;
         this.cdr.markForCheck();
     }
 
@@ -1183,8 +1219,46 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
     };
     private pinchStartSpread = 0;
     private pinchStartScale = 1;
+    /** Scale range for the current view, measured when the pinch starts. */
+    private pinchBounds = { min: 1, max: 1 };
+    /** One step per gesture: a ladder that ran twice would skip a view. */
+    private ladderStepped = false;
+    /** The finger panning the grid under a held block; -1 when nobody is. */
+    private dragPanTouchId = -1;
+    private dragPanLastX = 0;
+    private dragPanLastY = 0;
     private pinchAnchorMinute = 0;
     private pinchAnchorOffset = 0;
+
+    /**
+     * How far the current view may be scaled.
+     *
+     * Week bottoms out where the whole day fits the scrollport -- measured, not a
+     * constant, because it depends on the device's height and on the hour range the
+     * master's schedule asked for. Day has no range at all: it is the top rung.
+     */
+    private zoomBoundsFor(scroller: HTMLElement | null): { min: number; max: number } {
+        if (this.mode() !== CalendarView.WEEK) {
+            return { min: 1, max: 1 };
+        }
+
+        const span = (this.endHour() - this.startHour()) * this.hourHeight();
+        const viewport = scroller?.clientHeight ?? 0;
+        const fit = span > 0 && viewport > 0 ? viewport / span : 1;
+
+        return {
+            min: Math.min(1, Math.max(CalendarGridComponent.ZOOM_FLOOR, fit)),
+            max: 1,
+        };
+    }
+
+    /** Steps the view and ends the gesture; the grid it was scaling is about to go. */
+    private stepLadder(direction: 'in' | 'out'): void {
+        this.ladderStepped = true;
+        this.pinching.set(false);
+        this.pinchStartSpread = 0;
+        this.viewZoom.emit(direction);
+    }
 
     private pinchSpread(touches: TouchList): number {
         const [a, b] = [touches[0], touches[1]];
@@ -1194,6 +1268,16 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
 
     private onPinchStart(event: TouchEvent): void {
         if (event.touches.length !== 2) {
+            return;
+        }
+
+        // A second finger means two different things, and which one is settled by
+        // whether a block is already in hand. Holding one: the first finger owns the
+        // block and the second scrolls the grid under it, which is the only way to
+        // reach an hour or a day that is off-screen without waiting on the edge timer.
+        // Holding nothing: it is a pinch, and the time axis zooms.
+        if (this.isDragging && this.pendingDrag) {
+            this.startDragPan(event);
             return;
         }
 
@@ -1208,6 +1292,9 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         this.pinchAnchorMinute =
             ((container.scrollTop + this.pinchAnchorOffset) / this.hourPx()) * 60;
 
+        this.pinchBounds = this.zoomBoundsFor(this.findScrollParent(container, 'y'));
+        this.ladderStepped = false;
+
         this.pinching.set(true);
         // Everything else measured its geometry against the old hour height.
         this.cancelMobileSelections();
@@ -1221,6 +1308,11 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
     }
 
     private onPinchMove(event: TouchEvent): void {
+        if (this.dragPanTouchId !== -1) {
+            this.moveDragPan(event);
+            return;
+        }
+
         if (!this.pinching()) {
             return;
         }
@@ -1242,13 +1334,25 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
             return;
         }
 
-        const next = Math.min(
-            CalendarGridComponent.ZOOM_MAX,
-            Math.max(
-                CalendarGridComponent.ZOOM_MIN,
-                this.pinchStartScale * (spread / this.pinchStartSpread),
-            ),
-        );
+        // What the fingers are asking for, before the view's range has its say.
+        const wanted = this.pinchStartScale * (spread / this.pinchStartSpread);
+        const { min, max } = this.pinchBounds;
+
+        if (!this.ladderStepped) {
+            // Day is the top rung, so spreading there asks for something that does not
+            // exist; every other overshoot is a request for the neighbouring view.
+            if (wanted > max * CalendarGridComponent.LADDER_IN && this.mode() !== CalendarView.DAY) {
+                this.stepLadder('in');
+                return;
+            }
+
+            if (wanted < min * CalendarGridComponent.LADDER_OUT) {
+                this.stepLadder('out');
+                return;
+            }
+        }
+
+        const next = Math.min(max, Math.max(min, wanted));
 
         if (next === this.zoomScale()) {
             return;
@@ -1263,7 +1367,73 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
             (this.pinchAnchorMinute / 60) * this.hourPx() - this.pinchAnchorOffset;
     }
 
+    private findTouch(touches: TouchList, id: number): Touch | null {
+        for (let i = 0; i < touches.length; i++) {
+            if (touches[i].identifier === id) {
+                return touches[i];
+            }
+        }
+
+        return null;
+    }
+
+    private startDragPan(event: TouchEvent): void {
+        // The finger that just landed, not touches[1]: CDK tracks touches[0] for the
+        // block, so the new one is by definition the one free to scroll. Taking it from
+        // changedTouches also survives the two arriving in either order.
+        const touch = event.changedTouches[0];
+
+        if (!touch) {
+            return;
+        }
+
+        this.dragPanTouchId = touch.identifier;
+        this.dragPanLastX = touch.clientX;
+        this.dragPanLastY = touch.clientY;
+
+        // The edge timer is driven by the held finger, which is now parked. Leaving it
+        // running would add its own scroll on top of the one being asked for.
+        this.stopAutoScroll();
+        event.stopPropagation();
+    }
+
+    private moveDragPan(event: TouchEvent): void {
+        const touch = this.findTouch(event.touches, this.dragPanTouchId);
+
+        if (!touch || !this.isDragging) {
+            this.dragPanTouchId = -1;
+            return;
+        }
+
+        // The week swipe and the month peek listen on ancestors; a scroll inside the
+        // grid is not a request to leave it.
+        event.stopPropagation();
+
+        if (event.cancelable) {
+            event.preventDefault();
+        }
+
+        // Negated: content follows the finger, as it does in any scrollport.
+        const dx = this.dragPanLastX - touch.clientX;
+        const dy = this.dragPanLastY - touch.clientY;
+
+        this.dragPanLastX = touch.clientX;
+        this.dragPanLastY = touch.clientY;
+
+        this.scrollUnderDrag(dx, dy);
+    }
+
     private onPinchEnd(event: TouchEvent): void {
+        if (this.dragPanTouchId !== -1) {
+            // Only the panning finger lifting ends it: the other one is still holding
+            // the block, and the drag has to survive for CDK to drop it.
+            if (!this.findTouch(event.touches, this.dragPanTouchId)) {
+                this.dragPanTouchId = -1;
+            }
+
+            return;
+        }
+
         if (!this.pinching() || event.touches.length >= 2) {
             return;
         }

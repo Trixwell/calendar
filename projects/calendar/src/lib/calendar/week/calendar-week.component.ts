@@ -32,6 +32,9 @@ export class CalendarWeekComponent {
     endDate = input<Date>(new Date());
     selectedDays = model<Date[]>([]);
     eventOpen = output<{ task: MasterTask; date: Date; anchor: HTMLElement }>();
+
+    /** Pinched past the end of this view's range; the calendar owns which view follows. */
+    viewZoom = output<'in' | 'out'>();
     isMobile;
 
     @ViewChild(CalendarGridComponent) calendarGrid!: CalendarGridComponent;

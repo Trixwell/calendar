@@ -34,6 +34,9 @@ export class CalendarDayComponent {
     selectedDays = model<Date[]>([]);
     eventOpen = output<{ task: MasterTask; date: Date; anchor: HTMLElement }>();
 
+    /** Pinched past the end of this view's range; the calendar owns which view follows. */
+    viewZoom = output<'in' | 'out'>();
+
     /** A press has to settle before it becomes a drag, or scrolling the day would move a booking. */
     readonly dragStartDelay = { touch: 50, mouse: 0 };
 

@@ -104,6 +104,7 @@
                 @case(CalendarView.WEEK){
                     @if (user; as currentUser) {
                         <app-calendar-week
+                            (viewZoom)="stepView($event)"
                             [highlightRange]="highlightRange()"
                             [startDate]="weekStart()"
                             [endDate]="weekEnd()"
@@ -124,6 +125,7 @@
                     <div>
                         @if (user; as currentUser) {
                             <app-calendar-month
+                                (viewZoom)="stepView($event)"
                                 [startDate]="monthStart()"
                                 [endDate]="monthEnd()"
                                 [user]="currentUser"
@@ -144,6 +146,7 @@
                 @case(CalendarView.DAY){
                     @if (user; as currentUser) {
                         <app-calendar-day
+                            (viewZoom)="stepView($event)"
                             [highlightRange]="highlightRange()"
                             [day]="day"
                             [user]="currentUser"

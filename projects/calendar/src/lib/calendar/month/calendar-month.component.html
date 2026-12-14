@@ -4,6 +4,7 @@
 
 <ng-template #monthGrid let-start="start">
     <app-calendar-grid-month
+        (viewZoom)="viewZoom.emit($event)"
         [startDate]="start"
         [taskList]="taskList()"
         [user]="user()"

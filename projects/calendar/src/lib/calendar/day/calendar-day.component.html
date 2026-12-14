@@ -3,6 +3,7 @@
 }
 
 <app-calendar-grid
+    (viewZoom)="viewZoom.emit($event)"
     [mode]="CalendarView.DAY"
     [dates]="[day()]"
     [events]="taskList()"

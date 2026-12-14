@@ -89,6 +89,9 @@ export class CalendarMonthComponent {
     moreOpen = output<{ task: MasterTask; date: Date; anchor: HTMLElement }>();
     monthShift = output<number>();
     daySelectionRequested = output<Date>();
+
+    /** Pinched open; month is the bottom rung so this only ever steps back to the week. */
+    viewZoom = output<'in'>();
     isMobile;
     maxVisible;
 

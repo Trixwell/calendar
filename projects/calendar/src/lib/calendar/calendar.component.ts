@@ -246,6 +246,33 @@ export class CalendarComponent implements OnInit{
         return this;
     }
 
+    /**
+     * Coarsest to finest. Year is deliberately absent: it is reached from the month
+     * header, is not a zoom of anything, and is hidden entirely on some hosts.
+     */
+    private static readonly ZOOM_LADDER = [CalendarView.MONTH, CalendarView.WEEK, CalendarView.DAY];
+
+    /**
+     * One rung per pinch. Goes through setView so the stored preference and the view
+     * dropdown follow the gesture -- a zoom that left those behind would be undone by
+     * the next visit to the page.
+     */
+    stepView(direction: 'in' | 'out'): void {
+        const ladder = CalendarComponent.ZOOM_LADDER;
+        const at = ladder.indexOf(this.view());
+
+        if (at === -1) {
+            return;
+        }
+
+        const next = ladder[at + (direction === 'in' ? 1 : -1)];
+
+        // The ends of the ladder: nothing finer than a day, nothing coarser than a month.
+        if (next) {
+            this.setView(next);
+        }
+    }
+
     onCalendarIconClick(): void {
         if (this.isMobile()) {
             this.datePickerModal.open();

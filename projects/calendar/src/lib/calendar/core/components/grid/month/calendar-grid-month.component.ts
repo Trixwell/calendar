@@ -1,4 +1,4 @@
-import {ChangeDetectionStrategy, Component, computed, ContentChild, inject, input, model, output, signal, TemplateRef} from '@angular/core';
+import {ChangeDetectionStrategy, Component, computed, ContentChild, HostListener, inject, input, model, output, signal, TemplateRef} from '@angular/core';
 import {
     addDays,
     eachDayOfInterval,
@@ -45,6 +45,55 @@ export class CalendarGridMonthComponent {
     onEventDrop = input<(p: { event: CalendarEvent; from: Date; to: Date }) => void>(() => {});
 
     daySelectionRequested = output<Date>();
+
+    /**
+     * Month is the bottom of the zoom ladder: there is no coarser view to fall to, so
+     * this only ever steps back in, to the week. The day/week grid owns the other rungs.
+     */
+    readonly viewZoom = output<'in'>();
+    private static readonly LADDER_IN = 1.25;
+    private pinchStartSpread = 0;
+
+    @HostListener('touchstart', ['$event'])
+    protected onPinchStart(event: TouchEvent): void {
+        this.pinchStartSpread = event.touches.length === 2 ? this.pinchSpread(event.touches) : 0;
+    }
+
+    @HostListener('touchmove', ['$event'])
+    protected onPinchMove(event: TouchEvent): void {
+        if (this.pinchStartSpread <= 0 || event.touches.length < 2) {
+            return;
+        }
+
+        if (this.pinchSpread(event.touches) / this.pinchStartSpread <= CalendarGridMonthComponent.LADDER_IN) {
+            return;
+        }
+
+        // Cleared first: the week is about to mount, and a second step would skip it.
+        this.pinchStartSpread = 0;
+        this.viewZoom.emit('in');
+    }
+
+    @HostListener('touchend')
+    @HostListener('touchcancel')
+    protected onPinchEnd(): void {
+        this.pinchStartSpread = 0;
+    }
+
+    /** iOS WKWebView ignores user-scalable=no; without this the page zooms instead. */
+    @HostListener('gesturestart', ['$event'])
+    protected onGesture(event: Event): void {
+        if (this.pinchStartSpread > 0) {
+            event.preventDefault();
+        }
+    }
+
+    private pinchSpread(touches: TouchList): number {
+        return Math.hypot(
+            touches[0].clientX - touches[1].clientX,
+            touches[0].clientY - touches[1].clientY,
+        );
+    }
 
     @ContentChild('monthCell', {read: TemplateRef}) monthCellTpl?: TemplateRef<any>;
     @ContentChild('monthEvent', {read: TemplateRef}) monthEventTpl?: TemplateRef<any>;
