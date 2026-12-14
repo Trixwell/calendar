@@ -33,6 +33,9 @@ import {DatePickerModalComponent} from "./core/components/modal/date-picker-moda
 import {shiftMonthRange} from "../util/util";
 import {CalendarLocale} from "../i18n/calendar-locale";
 
+/** Matches mobile-range-selection's DEFAULT_RANGE_MS, so both paths open the same box. */
+const SLOT_CLICK_RANGE_MS = 60 * 60 * 1000;
+
 @Component({
     host: { '[class.calendar--fill]': 'fillHeight()' },
     selector: 'app-calendar',
@@ -192,6 +195,22 @@ export class CalendarComponent implements OnInit{
 
     onRangeSelect = (start: Date, end: Date) => {
         this.rangeSelected.emit({start, end});
+    };
+
+    /**
+     * A click on an empty slot is an hour-long range.
+     *
+     * The grid has always offered onSlotClick, and the week and day views have always
+     * passed it down, but nothing was ever wired to it here -- so a click fell into the
+     * default no-op and the only way to reach a slot was to drag a range across it.
+     * That is fine with a mouse and useless on a tablet, which is a touch device wider
+     * than the 768px the mobile path is gated on: taps there went to neither path.
+     *
+     * An hour matches the box a tap opens on a phone, so the same click produces the
+     * same range at every width, and the host sees the rangeSelected it already handles.
+     */
+    onSlotClick = (start: Date) => {
+        this.onRangeSelect(start, new Date(start.getTime() + SLOT_CLICK_RANGE_MS));
     };
 
     enterDaySelectionMode(): void {
