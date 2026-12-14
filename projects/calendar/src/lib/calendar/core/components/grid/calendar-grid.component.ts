@@ -131,12 +131,12 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
     /** The phone week layout's own column width, which the zoom scales from. */
     private static readonly DAY_COL_BASE = 120;
     /**
-     * Narrow enough that all seven columns clear a small phone, wide enough that the
-     * weekday and the date still read. The hours have far more room to shrink than
-     * the columns do, so without a floor here the week would reach its vertical limit
-     * with the days already squeezed to a few pixels.
+     * A backstop, not the working floor -- the zoom range is derived from the
+     * scrollport, so the column lands on whatever fits. 38px is the narrowest that
+     * still clears seven columns on a 320px screen, the smallest this app runs on,
+     * and a weekday and date still read at it.
      */
-    private static readonly DAY_COL_MIN = 40;
+    private static readonly DAY_COL_MIN = 38;
     private static readonly DAY_COL_MAX = 240;
 
     /** Column width for the week, in px. Day view has one column and does not scale. */
@@ -145,7 +145,10 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
             return CalendarGridComponent.DAY_COL_BASE;
         }
 
-        return Math.round(
+        // Floored, not rounded: at the bottom of the range the seven columns have to
+        // fit the scrollport, and rounding up puts them a pixel or three over it --
+        // which is a scrollbar and a sliver of Sunday just off the edge.
+        return Math.floor(
             Math.min(
                 CalendarGridComponent.DAY_COL_MAX,
                 Math.max(
@@ -1298,56 +1301,30 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
     /**
      * How far the current view may be scaled.
      *
-     * Week bottoms out where the whole day fits the scrollport -- measured, not a
-     * constant, because it depends on the device's height and on the hour range the
-     * master's schedule asked for. Day has no range at all: it is the top rung.
+     * Week bottoms out where all seven days are on screen, which is the whole point
+     * of zooming a week out -- carrying on past it only shrinks hours that were
+     * already readable and reveals nothing, since the days are all there. The old
+     * floor was the scale at which the whole 24 hours fitted vertically, which comes
+     * much later and left the grid a grey wash before it gave way to the month.
+     *
+     * Measured off the scrollport rather than fixed: it depends on the device's
+     * width, and on a tablet the week fits almost at once. Day has no range at all --
+     * one column, and it is the top rung.
      */
     private zoomBoundsFor(): { min: number; max: number } {
         if (this.mode() !== CalendarView.WEEK) {
             return { min: 1, max: 1 };
         }
 
-        const span = (this.endHour() - this.startHour()) * this.hourHeight();
-        const viewport = this.scrollportHeight();
-        const fit = span > 0 && viewport > 0 ? viewport / span : 1;
+        const span = 7 * CalendarGridComponent.DAY_COL_BASE;
+        const viewport =
+            this.containerRef.nativeElement.clientWidth - CalendarGridComponent.GUTTER_PX;
+        const fit = viewport > 0 ? viewport / span : 1;
 
         return {
             min: Math.min(1, Math.max(CalendarGridComponent.ZOOM_FLOOR, fit)),
             max: 1,
         };
-    }
-
-    /**
-     * Height of the box the grid scrolls inside.
-     *
-     * Not findScrollParent(), which answers a different question: it requires the
-     * ancestor to be overflowing *right now*, because edge-scrolling has nothing to do
-     * otherwise. Measuring needs the box whether or not it currently overflows -- at the
-     * bottom of the week's range the day fits exactly, and a lookup that returned null
-     * there would collapse the bounds and strand the gesture at the floor.
-     */
-    private scrollportHeight(): number {
-        let node: Node | null = this.containerRef.nativeElement;
-
-        while (node) {
-            if (node instanceof ShadowRoot) {
-                node = node.host;
-                continue;
-            }
-
-            if (node instanceof HTMLElement) {
-                const overflow = getComputedStyle(node).overflowY;
-
-                if (/auto|scroll/.test(overflow) && node.clientHeight > 0) {
-                    return node.clientHeight;
-                }
-            }
-
-            node = (node as Element).assignedSlot ?? node.parentNode;
-        }
-
-        // Nothing between the grid and the viewport scrolls; the window is the box.
-        return this.containerRef.nativeElement.clientHeight || window.innerHeight;
     }
 
     /** Steps the view and ends the gesture; the grid it was scaling is about to go. */
