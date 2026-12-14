@@ -936,6 +936,20 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
             return;
         }
 
+        // A mousedown on a booking is the booking's own, not the start of a slot
+        // selection. The bookings are projected into this column as siblings of the
+        // hour cells, so their events bubble here; without this a click on one also
+        // ran the slot path, and once that path stopped being a no-op it opened the
+        // empty-slot card, which light-dismissed the booking's card a frame after it
+        // appeared.
+        //
+        // Stated as "not a booking" rather than "is an empty cell": the column also
+        // holds day-off overlays, highlights and drop targets, and requiring .cell
+        // would silently drop the slot click anywhere those sit.
+        if (e.target instanceof Element && e.target.closest('.event-wrapper, .event-anchor')) {
+            return;
+        }
+
         e.preventDefault();
         const el = e.currentTarget as HTMLElement;
         this.containerRect = el.getBoundingClientRect();

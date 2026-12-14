@@ -60,16 +60,22 @@
         </div>
 
         @for(day of dates(); track $index) {
+            <!-- Ternaries, not &&, on the handlers below: Angular treats a handler
+                 returning exactly false as a request to preventDefault. With && the
+                 inactive branch returned false, so above 768px every touchstart and
+                 touchend here was cancelled -- taking the browser's compatibility
+                 mousedown and click with it, and with them every interaction in this
+                 column. -->
             <div
                 class="day-col"
                 [attr.data-day]="day.toDateString()"
                 [class.today-col]="isToday(day)"
                 [class.time-off]="isFullDayOff(day, events())"
                 [class.weekend-col]="isWeekend(day)"
-                (mousedown)="!isMobile() && onSelectionStart($event, day)"
-                (touchstart)="isMobile() && mobileRange.onCellTouchStart($event)"
-                (touchmove)="isMobile() && mobileRange.onCellTouchMove($event)"
-                (touchend)="isMobile() && mobileRange.onCellTouchEnd($event)">
+                (mousedown)="isMobile() ? null : onSelectionStart($event, day)"
+                (touchstart)="isMobile() ? mobileRange.onCellTouchStart($event) : null"
+                (touchmove)="isMobile() ? mobileRange.onCellTouchMove($event) : null"
+                (touchend)="isMobile() ? mobileRange.onCellTouchEnd($event) : null">
 
                 @if(!isMobile() && isSelecting && selectingDay?.getTime() === day.getTime() && moved){
                     <div
