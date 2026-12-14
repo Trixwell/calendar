@@ -380,6 +380,15 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         this.isSelecting = false;
         this.pendingDrag = ev.source;
 
+        // A second finger already waiting: it was held off while CDK's press delay ran,
+        // so adopt it now rather than making the user lift and put it back down.
+        if (this.touchPoints.size > 1) {
+            const spare = [...this.touchPoints.entries()][this.touchPoints.size - 1];
+            this.dragPanTouchId = spare[0];
+            this.dragPanLastX = spare[1].x;
+            this.dragPanLastY = spare[1].y;
+        }
+
         this.dragPrevStart = (ev.source.data.event as CalendarEvent).getStart();
         this.gridBodyRect = this.containerRef.nativeElement.getBoundingClientRect();
         // Measured once: reading it per pointer move would thrash layout. The column
@@ -618,7 +627,14 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         this.dragDistance = { x: ev.distance.x, y: ev.distance.y };
         this.applyDragTransform(ev.source);
         this.refreshDragPreview(ev.source);
-        this.updateAutoScroll(ev.pointerPosition.x, ev.pointerPosition.y);
+
+        // Not while a finger is scrolling. CDK emits a move for every touch on the
+        // page -- the panning finger included, since it recomputes from the held one
+        // and finds it still -- so re-arming here would undo the stand-down on the
+        // frame after it, and the edge timer would pull against the finger.
+        if (this.dragPanTouchId === -1) {
+            this.updateAutoScroll(ev.pointerPosition.x, ev.pointerPosition.y);
+        }
     }
 
     /**
@@ -681,6 +697,7 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         this.isDragging = false;
         // Dropping with the second finger still down: the next one to land is a pinch.
         this.dragPanTouchId = -1;
+        this.pressedOnEvent = false;
         this.cdr.markForCheck();
     }
 
@@ -1223,6 +1240,16 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
     private pinchBounds = { min: 1, max: 1 };
     /** One step per gesture: a ladder that ran twice would skip a view. */
     private ladderStepped = false;
+    /**
+     * Every finger currently on the grid, in the order they landed.
+     *
+     * Needed because the two gestures can be started in either order: the second
+     * finger may arrive before CDK has promoted the press to a drag, and when the
+     * drag does start there is no touch event to read the spare finger from.
+     */
+    private readonly touchPoints = new Map<number, { x: number; y: number }>();
+    /** A finger is resting on a block, from before CDK calls it a drag. */
+    private pressedOnEvent = false;
     /** The finger panning the grid under a held block; -1 when nobody is. */
     private dragPanTouchId = -1;
     private dragPanLastX = 0;
@@ -1299,7 +1326,26 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
     }
 
+    private trackTouches(event: TouchEvent): void {
+        for (let i = 0; i < event.changedTouches.length; i++) {
+            const touch = event.changedTouches[i];
+
+            if (event.type === 'touchend' || event.type === 'touchcancel') {
+                this.touchPoints.delete(touch.identifier);
+            } else {
+                this.touchPoints.set(touch.identifier, { x: touch.clientX, y: touch.clientY });
+            }
+        }
+    }
+
     private onPinchStart(event: TouchEvent): void {
+        this.trackTouches(event);
+
+        if (event.touches.length === 1) {
+            const target = event.target as HTMLElement | null;
+            this.pressedOnEvent = !!target?.closest?.('[cdkDrag]');
+        }
+
         if (event.touches.length !== 2) {
             return;
         }
@@ -1310,7 +1356,17 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         // reach an hour or a day that is off-screen without waiting on the edge timer.
         // Holding nothing: it is a pinch, and the time axis zooms.
         if (this.isDragging && this.pendingDrag) {
-            this.startDragPan(event);
+            this.startDragPan(event.changedTouches[0]);
+            // The month peek and the week swipe listen on ancestors in the bubble phase.
+            event.stopPropagation();
+            return;
+        }
+
+        // A block is under the other finger but CDK has not called it a drag yet --
+        // its press delay is still running. Zooming here would tear down a drag the
+        // user is halfway into starting, and with the ladder in place that means the
+        // whole view changes under them. Wait: onEventDragStarted picks the pan up.
+        if (this.pressedOnEvent) {
             return;
         }
 
@@ -1341,6 +1397,8 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
     }
 
     private onPinchMove(event: TouchEvent): void {
+        this.trackTouches(event);
+
         if (this.dragPanTouchId !== -1) {
             this.moveDragPan(event);
             return;
@@ -1410,12 +1468,15 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         return null;
     }
 
-    private startDragPan(event: TouchEvent): void {
-        // The finger that just landed, not touches[1]: CDK tracks touches[0] for the
-        // block, so the new one is by definition the one free to scroll. Taking it from
-        // changedTouches also survives the two arriving in either order.
-        const touch = event.changedTouches[0];
-
+    /**
+     * Hands the grid's scrolling to one finger while another holds a block.
+     *
+     * Takes the touch rather than the event because it is reached two ways: a second
+     * finger landing during a drag, and a drag starting while a second finger is
+     * already down. CDK tracks touches[0] for the block, so the spare finger is
+     * whichever one did not land first.
+     */
+    private startDragPan(touch: Touch | undefined): void {
         if (!touch) {
             return;
         }
@@ -1427,7 +1488,6 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         // The edge timer is driven by the held finger, which is now parked. Leaving it
         // running would add its own scroll on top of the one being asked for.
         this.stopAutoScroll();
-        event.stopPropagation();
     }
 
     private moveDragPan(event: TouchEvent): void {
@@ -1457,6 +1517,12 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
     }
 
     private onPinchEnd(event: TouchEvent): void {
+        this.trackTouches(event);
+
+        if (!event.touches.length) {
+            this.pressedOnEvent = false;
+        }
+
         if (this.dragPanTouchId !== -1) {
             // Only the panning finger lifting ends it: the other one is still holding
             // the block, and the drag has to survive for CDK to drop it.
