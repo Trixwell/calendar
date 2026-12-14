@@ -47,6 +47,15 @@ export class CalendarGridMonthComponent {
     daySelectionRequested = output<Date>();
 
     /**
+     * A day was tapped, with the cell to anchor against.
+     *
+     * Emitted before the guards below, so the list opens for a past day and on a phone
+     * too: looking at what a day holds is not the same as editing it, and those guards
+     * exist to protect selection, not reading.
+     */
+    dayOpen = output<{ date: Date; anchor: HTMLElement }>();
+
+    /**
      * Month is the bottom of the zoom ladder: there is no coarser view to fall to, so
      * this only ever steps back in, to the week. The day/week grid owns the other rungs.
      */
@@ -212,10 +221,15 @@ export class CalendarGridMonthComponent {
     }
 
     toggleSelect(d: Date, event?: MouseEvent) {
-        if (isPastDate(d)) return this;
         // a long-press that just entered selection mode is followed by the browser's synthetic
         // click on touch release — ignore it so it doesn't immediately undo the seeded selection
         if (performance.now() - this.lastLongPressAt < this.LONG_PRESS_CLICK_GUARD_MS) return this;
+
+        if (!this.selectionMode() && event?.currentTarget instanceof HTMLElement) {
+            this.dayOpen.emit({ date: d, anchor: event.currentTarget });
+        }
+
+        if (isPastDate(d)) return this;
         if (this.isMobile() && !this.selectionMode()) return this;
 
         const list = [...this.selectedKeys()];

@@ -92,6 +92,9 @@ export class CalendarMonthComponent {
 
     /** Pinched open; month is the bottom rung so this only ever steps back to the week. */
     viewZoom = output<'in'>();
+
+    /** A day was tapped; the host decides what to show for it. */
+    dayOpen = output<{ date: Date; anchor: HTMLElement }>();
     isMobile;
     maxVisible;
 

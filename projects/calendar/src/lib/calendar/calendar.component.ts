@@ -81,6 +81,9 @@ export class CalendarComponent implements OnInit{
     rangeSelected = output<{ start: Date; end: Date }>();
     eventOpen = output<{ task: MasterTask; date: Date; anchor: HTMLElement }>();
     moreOpen = output<{ task: MasterTask; date: Date; anchor: HTMLElement }>();
+
+    /** A day cell was tapped in month view, with the cell to anchor a panel against. */
+    dayOpen = output<{ date: Date; anchor: HTMLElement }>();
     iconClick = output<void>();
 
     @ViewChild('datePicker') datePickerModal!: DatePickerModalComponent;

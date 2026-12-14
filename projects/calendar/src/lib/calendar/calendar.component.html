@@ -127,6 +127,7 @@
                         @if (user; as currentUser) {
                             <app-calendar-month
                                 (viewZoom)="stepView($event)"
+                                (dayOpen)="dayOpen.emit($event)"
                                 [startDate]="monthStart()"
                                 [endDate]="monthEnd()"
                                 [user]="currentUser"
