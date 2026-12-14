@@ -341,8 +341,11 @@
         position: relative;
 
         .grid-header {
-            grid-template-columns: 54px repeat(7, 120px);
-            min-width: 893px;
+            // Zoom scales the columns as well as the hours: at 120px only three of
+            // seven fit a phone, so zooming out has to bring days into view, not just
+            // more of the day. --day-col is clamped in TS so the labels stay legible.
+            grid-template-columns: 54px repeat(7, var(--day-col, 120px));
+            min-width: calc(54px + 7 * var(--day-col, 120px));
 
             .time-label {
                 position: sticky;
@@ -381,8 +384,8 @@
         }
 
         .grid-body {
-            grid-template-columns: 53px repeat(7, 120px);
-            min-width: 893px;
+            grid-template-columns: 53px repeat(7, var(--day-col, 120px));
+            min-width: calc(53px + 7 * var(--day-col, 120px));
             border-bottom-left-radius: 0;
 
             .time-col {

@@ -50,6 +50,9 @@ import {MobileRangeSelectionComponent} from "./mobile-range-selection/mobile-ran
     ],
   templateUrl: './calendar-grid.component.html',
   styleUrl: './calendar-grid.component.scss',
+  host: {
+      '[style.--day-col]': 'dayColCss()',
+  },
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
@@ -124,6 +127,35 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
      * past that there is nothing left to reveal, which is exactly where month begins.
      */
     readonly hourPx = computed(() => Math.round(this.hourHeight() * this.zoomScale()));
+
+    /** The phone week layout's own column width, which the zoom scales from. */
+    private static readonly DAY_COL_BASE = 120;
+    /**
+     * Narrow enough that all seven columns clear a small phone, wide enough that the
+     * weekday and the date still read. The hours have far more room to shrink than
+     * the columns do, so without a floor here the week would reach its vertical limit
+     * with the days already squeezed to a few pixels.
+     */
+    private static readonly DAY_COL_MIN = 40;
+    private static readonly DAY_COL_MAX = 240;
+
+    /** Column width for the week, in px. Day view has one column and does not scale. */
+    readonly dayPx = computed(() => {
+        if (this.mode() !== CalendarView.WEEK) {
+            return CalendarGridComponent.DAY_COL_BASE;
+        }
+
+        return Math.round(
+            Math.min(
+                CalendarGridComponent.DAY_COL_MAX,
+                Math.max(
+                    CalendarGridComponent.DAY_COL_MIN,
+                    CalendarGridComponent.DAY_COL_BASE * this.zoomScale(),
+                ),
+            ),
+        );
+    });
+    protected readonly dayColCss = computed(() => `${this.dayPx()}px`);
     /** Dragging a block's bottom edge: same start, a length the master chose. */
     onEventResize = input<
         (event: CalendarEvent, oldEnd: Date, newEnd: Date) => void
@@ -1256,6 +1288,12 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
     private dragPanLastY = 0;
     private pinchAnchorMinute = 0;
     private pinchAnchorOffset = 0;
+    /** The sideways half of the anchor: which day sat under the pinch, and where. */
+    private pinchScrollerX: HTMLElement | null = null;
+    private pinchAnchorDay = 0;
+    private pinchAnchorOffsetX = 0;
+    /** The sticky hour gutter, which the day columns start after. */
+    private static readonly GUTTER_PX = 53;
 
     /**
      * How far the current view may be scaled.
@@ -1381,6 +1419,19 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         this.pinchAnchorMinute =
             ((container.scrollTop + this.pinchAnchorOffset) / this.hourPx()) * 60;
 
+        // Same trick on the other axis, or widening the columns walks the week sideways
+        // out from under the fingers.
+        this.pinchScrollerX = this.findScrollParent(container, 'x');
+
+        if (this.pinchScrollerX) {
+            const rectX = this.pinchScrollerX.getBoundingClientRect();
+            const midX = (event.touches[0].clientX + event.touches[1].clientX) / 2;
+            this.pinchAnchorOffsetX = midX - rectX.left;
+            this.pinchAnchorDay =
+                (this.pinchScrollerX.scrollLeft + this.pinchAnchorOffsetX - CalendarGridComponent.GUTTER_PX)
+                / this.dayPx();
+        }
+
         this.pinchBounds = this.zoomBoundsFor();
         this.ladderStepped = false;
 
@@ -1456,6 +1507,13 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         const container = this.containerRef.nativeElement;
         container.scrollTop =
             (this.pinchAnchorMinute / 60) * this.hourPx() - this.pinchAnchorOffset;
+
+        if (this.pinchScrollerX) {
+            this.pinchScrollerX.scrollLeft =
+                this.pinchAnchorDay * this.dayPx()
+                + CalendarGridComponent.GUTTER_PX
+                - this.pinchAnchorOffsetX;
+        }
     }
 
     private findTouch(touches: TouchList, id: number): Touch | null {
