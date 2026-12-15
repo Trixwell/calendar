@@ -91,6 +91,13 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
     });
 
     onSlotClick = input<(date: Date) => void>(() => {});
+    /**
+     * Whether dragging empty time creates a range.
+     *
+     * Off for a viewer who cannot create anything -- a client looking at their own
+     * bookings was still being offered "Drag to select a time range".
+     */
+    allowRangeSelect = input(true);
     onHeaderClick = input<(day: Date) => void>(() => {});
     onRangeSelect = input<(start: Date, end: Date) => void>(() => {});
     onEventDrop = input<
@@ -683,7 +690,13 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
             return;
         }
 
-        drag.element.nativeElement.style.transform =
+        const el = this.liveDragElement(drag);
+
+        if (!el) {
+            return;
+        }
+
+        el.style.transform =
             `translate3d(${this.dragDistance.x + x}px, ${this.dragDistance.y + y}px, 0)`;
     }
 
@@ -830,6 +843,33 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         );
     }
 
+    /**
+     * The element a drag still owns, or null once the template has replaced it.
+     *
+     * A drop saves, the save re-emits events(), and the template rebuilds the block --
+     * destroying the CdkDrag that was being held. CDK nulls DragRef's root element on
+     * destroy, so calling reset() on one of those throws on `null.style`, and the throw
+     * takes change detection down with it: every booking vanishes until a reload.
+     */
+    private liveDragElement(drag: CdkDrag | undefined): HTMLElement | null {
+        const el = drag?.element?.nativeElement ?? null;
+
+        return el?.isConnected ? el : null;
+    }
+
+    /** reset() only while the drag still has an element; a destroyed one is already clean. */
+    private resetDrag(drag: CdkDrag | undefined): void {
+        if (!drag || !this.liveDragElement(drag)) {
+            return;
+        }
+
+        try {
+            drag.reset();
+        } catch {
+            // Destroyed between the check and the call.
+        }
+    }
+
     /** Hands layout back to the template. Synchronous so the new top is applied in the same paint. */
     private releaseSettled(): void {
         const pending = this.pendingCommit;
@@ -841,7 +881,7 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         window.clearTimeout(this.settleTimer);
         pending.el.classList.remove(CalendarGridComponent.SETTLING_CLASS);
         pending.el.style.transform = '';
-        pending.drag.reset();
+        this.resetDrag(pending.drag);
         this.cdr.markForCheck();
     }
 
@@ -932,7 +972,7 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
     }
 
     onSelectionStart(e: MouseEvent, day: Date) {
-        if(this.isDragging){
+        if(this.isDragging || !this.allowRangeSelect()){
             return;
         }
 
@@ -1430,7 +1470,7 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
         // Everything else measured its geometry against the old hour height.
         this.cancelMobileSelections();
         this.stopAutoScroll();
-        this.pendingDrag?.reset();
+        this.resetDrag(this.pendingDrag);
         this.isDragging = false;
         this.isSelecting = false;
 
