@@ -91,6 +91,8 @@ export class CalendarWeekComponent {
     };
 
     onSlotClick = input<(date: Date) => void>(() => {});
+    /** Off for a read-only calendar; see the grid's own input. */
+    allowRangeSelect = input(true);
     onEventDrop = input<(task: MasterTask, oldStart: Date, newStart: Date) => void>(() => {});
     onEventResize = input<(task: MasterTask, oldEnd: Date, newEnd: Date) => void>(() => {});
     onEventDragStart = input<(task: MasterTask) => void>(() => {});

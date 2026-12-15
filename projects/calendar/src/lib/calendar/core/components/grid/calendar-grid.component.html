@@ -73,9 +73,9 @@
                 [class.time-off]="isFullDayOff(day, events())"
                 [class.weekend-col]="isWeekend(day)"
                 (mousedown)="isMobile() ? null : onSelectionStart($event, day)"
-                (touchstart)="isMobile() ? mobileRange.onCellTouchStart($event) : null"
-                (touchmove)="isMobile() ? mobileRange.onCellTouchMove($event) : null"
-                (touchend)="isMobile() ? mobileRange.onCellTouchEnd($event) : null">
+                (touchstart)="isMobile() && allowRangeSelect() ? mobileRange.onCellTouchStart($event) : null"
+                (touchmove)="isMobile() && allowRangeSelect() ? mobileRange.onCellTouchMove($event) : null"
+                (touchend)="isMobile() && allowRangeSelect() ? mobileRange.onCellTouchEnd($event) : null">
 
                 @if(!isMobile() && isSelecting && selectingDay?.getTime() === day.getTime() && moved){
                     <div
@@ -95,6 +95,7 @@
 
                 <app-mobile-range-selection
                     #mobileRange
+                    [style.display]="allowRangeSelect() ? null : 'none'"
                     [day]="day"
                     [hourHeight]="hourPx()"
                     [startHour]="startHour()"

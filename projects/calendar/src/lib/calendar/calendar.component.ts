@@ -196,6 +196,10 @@ export class CalendarComponent implements OnInit{
      */
     fillHeight = input(false);
 
+    /** Off for a read-only calendar -- a viewer who cannot create anything should
+     * not be offered "Drag to select a time range". */
+    allowRangeSelect = input(true);
+
     onRangeSelect = (start: Date, end: Date) => {
         this.rangeSelected.emit({start, end});
     };

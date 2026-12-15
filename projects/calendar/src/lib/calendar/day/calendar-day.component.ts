@@ -94,6 +94,8 @@ export class CalendarDayComponent {
     };
 
     onSlotClick = input<(date: Date) => void>(() => {});
+    /** Off for a read-only calendar; see the grid's own input. */
+    allowRangeSelect = input(true);
     onDayHeader = input<(date: Date) => void>((date: Date) => this.day.set(date));
     onRangeSelect = input<(start: Date, end: Date) => void>(() => {});
 
