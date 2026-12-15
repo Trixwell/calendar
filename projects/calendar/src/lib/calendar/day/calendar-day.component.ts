@@ -7,7 +7,7 @@ import {CalendarDayHours} from "../../contracts/calendar-user-context";
 import {CalendarGridComponent} from "../core/components/grid/calendar-grid.component";
 import {CalendarEventComponent} from "../core/components/event/calendar-event.component";
 import {User} from "../core/entity";
-import {getColor, getDayOffComment, isFullDayOff, isTimeOffBlock, ScheduleBlockKind} from "../../util/util";
+import {getColor, getDayOffComment, isFullDayOff, isTimeOffBlock, scheduleBlocksFor, ScheduleBlockKind} from "../../util/util";
 import {CalendarView} from "../core/entity";
 import {CalendarLocale} from "../../i18n/calendar-locale";
 import {CALENDAR_VIEWPORT} from "../../providers/calendar-viewport.provider";
@@ -99,12 +99,23 @@ export class CalendarDayComponent {
     onDayHeader = input<(date: Date) => void>((date: Date) => this.day.set(date));
     onRangeSelect = input<(start: Date, end: Date) => void>(() => {});
 
+    /**
+     * The same shading the week draws, which this view never had.
+     *
+     * It used to bail the moment the day had any schedule at all, so a master with
+     * hours of 09:00-18:00 saw nothing marking the night on either side -- only a
+     * day with *no* schedule got a block, and then the whole column as one. Out of
+     * hours is out of hours at every zoom and in every view.
+     */
     scheduleBlocks(day: Date): { top: number; height: number; kind: ScheduleBlockKind }[] {
-        if (this.todaySchedule()) return [];
+        const gridEnd = this.endHourOf() * 60;
+        const workEnd = this.todaySchedule()?.endMinutes ?? gridEnd;
 
-        const hourHeight = this.calendarGrid?.hourPx() ?? this.hourHeightPx();
-        const kind: ScheduleBlockKind = format(day, 'yyyy-MM-dd') in this.user().dayHoursOverrides() ? 'override' : 'dayOff';
-        return [{top: 0, height: (this.endHourOf() - this.startHourOf()) * hourHeight, kind}];
+        return scheduleBlocksFor(
+            this.user().getDayHours(day), day, this.startHourOf() * 60, workEnd, gridEnd,
+            this.calendarGrid?.hourPx() ?? this.hourHeightPx(),
+            this.taskList(), format(day, 'yyyy-MM-dd') in this.user().dayHoursOverrides(),
+        );
     }
 
     /**
