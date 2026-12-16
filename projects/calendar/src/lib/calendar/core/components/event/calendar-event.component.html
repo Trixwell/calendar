@@ -31,9 +31,15 @@
              [style.background-color]="isTimeOff() ? null : lightColor()"
              [style.border-left-color]="isTimeOff() ? null : color()">
             <div class="event-block-attributes">
-                <div class="time">
-                    <span>{{ shownStart() | date:'HH:mm':undefined:locale.intlTag }}</span><span
-                        class="time-end"> – {{ shownEnd() | date:'HH:mm':undefined:locale.intlTag }}</span>
+                <!-- What the booking is, then when: the service is the thing being
+                     scanned for, and the time is already implied by where the block
+                     sits on the grid. -->
+                <div class="event-block__head">
+                    <span class="title">{{ title() }}</span>
+                    <span class="time">
+                        <span>{{ shownStart() | date:'HH:mm':undefined:locale.intlTag }}</span><span
+                            class="time-end">–{{ shownEnd() | date:'HH:mm':undefined:locale.intlTag }}</span>
+                    </span>
                 </div>
                 @if (clientName(); as client) {
                     <span class="client">{{ client }}</span>

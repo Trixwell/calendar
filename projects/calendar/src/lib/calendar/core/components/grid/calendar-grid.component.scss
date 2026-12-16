@@ -224,8 +224,11 @@
         text-align: center;
 
         span{
-            color: tokens.$default-800;
-            font: tokens.$font-body-m;
+            // Secondary, and tabular: the gutter is scaffolding for the blocks beside
+            // it, and at --default-800 it competed with them for attention.
+            color: tokens.$default-500;
+            font: tokens.$font-body-s;
+            font-variant-numeric: tabular-nums;
         }
     }
 }

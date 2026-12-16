@@ -10,10 +10,13 @@
     position: absolute;
     left: 9px;
     right: 4px;
-    padding: 3px tokens.$space-8;
-    border-radius: tokens.$radius-4;
+    padding: tokens.$space-6 tokens.$space-8;
+    // A card, not a bar. The 4px corner read as a strip of highlighter next to
+    // everything else on the page, which is rounded far more generously.
+    border-radius: tokens.$radius-8;
     border-left-style: solid;
-    border-left-width: 4px;
+    // The accent rounds with the card rather than squaring off its leading edge.
+    border-left-width: 3px;
     cursor: pointer;
     box-sizing: border-box;
     // Was 3em, which inflated a 20-minute booking to roughly three quarters of an hour,
@@ -57,6 +60,27 @@
 
 .event-block {
     z-index: 99;
+
+    // Service on the left, time on the right, on one line: the pair reads as a
+    // row rather than a stack, which is what lets a 30-minute block say both.
+    .event-block__head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: tokens.$space-8;
+    }
+
+    .title {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+
+    .time {
+        flex: 0 0 auto;
+        font-variant-numeric: tabular-nums;
+        // Quieter than the service: it repeats what the block's position says.
+        color: tokens.$default-500;
+    }
 
     .time, .title {
         white-space: nowrap;

@@ -363,7 +363,9 @@ export class CalendarGridComponent implements OnInit, AfterViewInit, OnDestroy{
 
             return {
                 hour: Math.floor(minute / 60),
-                label: `${Math.floor(minute / 60)}:${String(minute % 60).padStart(2, '0')}`,
+                // Zero-padded: the gutter is a column of times read vertically, and
+                // 9:00 against 10:00 made the hours jog a character left and right.
+                label: `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`,
                 height: this.hourPx(),
             };
         });
