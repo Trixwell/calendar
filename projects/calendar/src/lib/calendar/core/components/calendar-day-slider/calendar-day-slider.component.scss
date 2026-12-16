@@ -40,6 +40,9 @@
     }
 
     &__day{
+        // Padding and border stay inside the box, so a state that changes either
+        // cannot change how wide the day is.
+        box-sizing: border-box;
         width: 40px;
         height: 56px;
         flex-shrink: 0;
@@ -71,7 +74,10 @@
         }
 
         &--selected{
-            padding: tokens.$space-8;
+            // No padding override: the base is 8px/4px, and 8px all round added
+            // 4px to each side. Without box-sizing that went straight onto the
+            // width, so the selected day measured 49px against its neighbours' 41
+            // -- the same height, but visibly wider.
             border-color: tokens.$violet-700;
             background-color: tokens.$violet-700;
 
